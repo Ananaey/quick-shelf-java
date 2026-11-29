@@ -51,6 +51,31 @@ public class FileTransferableTest {
         check("the offered format cannot be swapped from outside",
                 DataFlavor.javaFileListFlavor.equals(one.getTransferDataFlavors()[0]));
 
+        // ---- the clipboard version also offers the paths as text ----
+        FileTransferable copied = FileTransferable.forClipboard(List.of(a, b));
+        equal("a copy offers two formats", 2, copied.getTransferDataFlavors().length);
+        check("files first, so Explorer and our own Paste take the files",
+                DataFlavor.javaFileListFlavor.equals(copied.getTransferDataFlavors()[0]));
+        check("then text", DataFlavor.stringFlavor.equals(copied.getTransferDataFlavors()[1]));
+        check("both are supported", copied.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+                && copied.isDataFlavorSupported(DataFlavor.stringFlavor));
+        check("still no image", !copied.isDataFlavorSupported(DataFlavor.imageFlavor));
+        equal("the files", List.of(a, b), copied.getTransferData(DataFlavor.javaFileListFlavor));
+        equal("the text is the full paths, one per line",
+                a.getAbsolutePath() + System.lineSeparator() + b.getAbsolutePath(),
+                copied.getTransferData(DataFlavor.stringFlavor));
+        check("full paths, not the relative ones it was given",
+                new File((String) FileTransferable.forClipboard(List.of(a)).getTransferData(DataFlavor.stringFlavor)).isAbsolute());
+        equal("one file is one line, with no line break", a.getAbsolutePath(),
+                FileTransferable.forClipboard(List.of(a)).getTransferData(DataFlavor.stringFlavor));
+        List<File> mutable = new java.util.ArrayList<>(List.of(a));
+        FileTransferable snapshot = FileTransferable.forClipboard(mutable);
+        mutable.add(b);
+        equal("later changes to the caller's list do not leak in", List.of(a),
+                snapshot.getTransferData(DataFlavor.javaFileListFlavor));
+        equal("our own Paste reads the files back", List.of(a.toPath().toAbsolutePath()),
+                ClipboardPaths.fromTransferable(FileTransferable.forClipboard(List.of(a.getAbsoluteFile()))));
+
         TestRunner.finish();
     }
 }
