@@ -833,6 +833,79 @@ public class ShelfViewTest {
         sv.setQuery("");
         equal("in its old place", List.of("u1.txt", "u2.txt", "u3.txt", "u4.txt", "u5.txt"), names(sv));
 
+        // ---- copying files with Ctrl+C or the menu ----
+        Path copyDir = Files.createDirectories(dir.resolve("copy"));
+        File c1 = Files.createFile(copyDir.resolve("c1.txt")).toFile();
+        File c2 = Files.createFile(copyDir.resolve("c2.txt")).toFile();
+        File cFolder = Files.createDirectory(copyDir.resolve("cfolder")).toFile();
+        ShelfView cv = new ShelfView(dir.resolve("copy-store").resolve("shelf.txt"));
+        cv.addFiles(Arrays.asList(c1, c2, cFolder));
+        List<java.awt.datatransfer.Transferable> copiedOut = new ArrayList<>();
+        cv.setFileClipboard(copiedOut::add);
+        List<String> textOut = new ArrayList<>();
+        cv.setClipboard(textOut::add);
+
+        cv.clearSelectionForTest();
+        equal("nothing selected copies nothing", 0, cv.copySelected());
+        equal("and leaves the clipboard alone", 0, copiedOut.size());
+
+        cv.selectRows(0);
+        equal("one selected copies one", 1, cv.copySelected());
+        equal("one thing went to the clipboard", 1, copiedOut.size());
+        java.awt.datatransfer.Transferable got = copiedOut.get(0);
+        equal("it holds the file", List.of(c1), got.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
+        equal("and its path as text", c1.getAbsolutePath(), got.getTransferData(java.awt.datatransfer.DataFlavor.stringFlavor));
+        equal("the paths-only clipboard was not used", 0, textOut.size());
+
+        javax.swing.Action ctrlC = cv.boundAction(java.awt.event.KeyEvent.VK_C, java.awt.event.InputEvent.CTRL_DOWN_MASK);
+        check("Ctrl+C is bound", ctrlC != null);
+        check("plain C is not (it would get in the way of typing)", cv.boundAction(java.awt.event.KeyEvent.VK_C) == null);
+        cv.selectRows(0, 1, 2);
+        ctrlC.actionPerformed(null);
+        equal("Ctrl+C copies the whole selection, folder included", List.of(c1, c2, cFolder),
+                copiedOut.get(1).getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
+        equal("the shelf itself is unchanged", 3, cv.items().size());
+        check("and nothing was made undoable", !cv.canUndo());
+
+        // pasting what was copied into another shelf brings the same items
+        ShelfView other = new ShelfView(dir.resolve("copy-other-store").resolve("shelf.txt"));
+        java.awt.datatransfer.Transferable lastCopy = copiedOut.get(1);
+        other.setClipboardSource(() -> lastCopy);
+        equal("a copy pastes into another shelf", 3, other.pasteFromClipboard());
+        equal("with the same items", List.of("c1.txt", "c2.txt", "cfolder"), names(other));
+
+        // the right-click menus
+        cv.clearSelectionForTest();
+        List<String> oneMenu = menuLabels(cv.buildItemMenu(1));
+        equal("right-clicking a row selects it", 1, cv.selectedCount());
+        equal("the item menu has Copy, then Copy path",
+                List.of("Open", "Show in folder", "Copy", "Copy path"), oneMenu.subList(0, 4));
+        clickMenuItem(cv.buildItemMenu(1), "Copy");
+        equal("clicking Copy copies that item", List.of(c2),
+                copiedOut.get(copiedOut.size() - 1).getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
+        cv.selectRows(0, 2);
+        List<String> multiMenu = menuLabels(cv.buildItemMenu(2));
+        equal("a right-click inside a selection keeps it", 2, cv.selectedCount());
+        check("the selection menu offers Copy 2 items and Copy 2 paths",
+                multiMenu.contains("Copy 2 items") && multiMenu.contains("Copy 2 paths"));
+        clickMenuItem(cv.buildItemMenu(2), "Copy 2 items");
+        equal("which copies both", List.of(c1, cFolder),
+                copiedOut.get(copiedOut.size() - 1).getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
+
+        // a file that is gone is left out, and cannot be copied alone
+        Files.delete(c2.toPath());
+        int before = copiedOut.size();
+        cv.selectRows(0, 1);
+        equal("of two selected, only the one that exists is copied", 1, cv.copySelected());
+        equal("that one", List.of(c1),
+                copiedOut.get(copiedOut.size() - 1).getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
+        cv.selectRows(1);
+        equal("a missing file alone copies nothing", 0, cv.copySelected());
+        equal("so the clipboard keeps what it had", before + 1, copiedOut.size());
+        check("and the menu greys Copy out once the file is known to be gone",
+                waitFor(() -> menuLabels(cv.buildItemMenu(1)).contains("Copy (off)"), 5000));
+        check("Copy path still works for it", menuLabels(cv.buildItemMenu(1)).contains("Copy path"));
+
         TestRunner.finish();
     }
 }

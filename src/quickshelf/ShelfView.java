@@ -92,6 +92,7 @@ public class ShelfView extends JScrollPane {
     private transient Supplier<Transferable> clipboardSource = ShelfView::readSystemClipboard;
     private transient PathOpener opener = new PathOpener();
     private transient Consumer<String> clipboard = ShelfView::copyToSystemClipboard;
+    private transient Consumer<Transferable> fileClipboard = ShelfView::putFilesOnSystemClipboard;
     private final transient ShelfStorage storage;
     private transient Theme theme = Theme.DARK;
     private String query = "";
@@ -163,6 +164,7 @@ public class ShelfView extends JScrollPane {
         bindKey(KeyEvent.VK_ENTER, "open", this::openSelected);
         bindKey(KeyEvent.VK_DELETE, "remove", this::removeSelected);
         bindKey(KeyEvent.VK_F2, "rename", this::renameSelected);
+        bindKey(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK, "copy", this::copySelected);
         bindKey(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK, "paste", this::pasteFromClipboard);
         bindKey(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK, "undo", this::undo);
 
@@ -392,6 +394,38 @@ public class ShelfView extends JScrollPane {
 
     void setClipboard(Consumer<String> clipboard) {
         this.clipboard = clipboard;
+    }
+
+    /** Replaces where Copy puts files, so a test never touches the real clipboard. */
+    void setFileClipboard(Consumer<Transferable> fileClipboard) {
+        this.fileClipboard = fileClipboard;
+    }
+
+    /**
+     * Copies the selected files and folders to the clipboard, the way Ctrl+C in Explorer does:
+     * pasting into a folder copies them there, pasting into a text box gives their paths. Items
+     * whose file is gone are left out. Returns how many were copied (0 leaves the clipboard alone).
+     */
+    int copySelected() {
+        List<File> files = new ArrayList<>();
+        for (ShelfItem item : selectedItems()) {
+            if (item.exists()) {
+                files.add(item.getPath().toFile());
+            }
+        }
+        if (files.isEmpty()) {
+            return 0;
+        }
+        fileClipboard.accept(FileTransferable.forClipboard(files));
+        return files.size();
+    }
+
+    private static void putFilesOnSystemClipboard(Transferable files) {
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(files, null);
+        } catch (HeadlessException | IllegalStateException e) {
+            // No clipboard available (no display, or another program is holding it): nothing to do.
+        }
     }
 
     private static void copyToSystemClipboard(String text) {
@@ -802,20 +836,29 @@ public class ShelfView extends JScrollPane {
             buildTidyMenu().show(list, e.getX(), e.getY());
             return;
         }
+        buildItemMenu(index).show(list, e.getX(), e.getY());
+    }
+
+    /**
+     * The right-click menu for a displayed row. Right-clicking a row outside the selection
+     * selects just that row first; a right-click inside the selection keeps all of it.
+     */
+    JPopupMenu buildItemMenu(int index) {
         if (!list.isSelectedIndex(index)) {
-            list.setSelectedIndex(index); // a right-click inside the selection keeps all of it
+            list.setSelectedIndex(index);
         }
         JPopupMenu menu = new JPopupMenu();
         int count = selectedCount();
         if (count > 1) {
             addSelectionMenu(menu, count);
-            menu.show(list, e.getX(), e.getY());
-            return;
+            return menu;
         }
 
         boolean canMove = !isSearching();
         menu.add(menuItem("Open", true, () -> openAt(index)));
         menu.add(menuItem("Show in folder", true, () -> showInFolderAt(index)));
+        // The row was selected by the right-click, so Copy acts on exactly this item.
+        menu.add(menuItem("Copy", !isMissingAt(index), this::copySelected));
         menu.add(menuItem("Copy path", true, () -> copyPathAt(index)));
         menu.add(menuItem("Rename...", true, () -> renameAt(index)));
         menu.addSeparator();
@@ -827,7 +870,7 @@ public class ShelfView extends JScrollPane {
         menu.add(menuItem("Move down", canMoveDown, () -> moveItem(index, 1)));
         menu.addSeparator();
         menu.add(menuItem("Remove from shelf", true, () -> removeAt(index)));
-        menu.show(list, e.getX(), e.getY());
+        return menu;
     }
 
     /** The right-click menu when several items are selected. */
@@ -836,6 +879,7 @@ public class ShelfView extends JScrollPane {
         menu.add(menuItem(
                 count <= MAX_OPEN_AT_ONCE ? "Open " + count + " items" : "Open (select " + MAX_OPEN_AT_ONCE + " or fewer)",
                 count <= MAX_OPEN_AT_ONCE, this::openSelected));
+        menu.add(menuItem("Copy " + count + " items", true, this::copySelected));
         menu.add(menuItem("Copy " + count + " paths", true, this::copyPathsOfSelected));
         menu.addSeparator();
         menu.add(menuItem((pin ? "Pin " : "Unpin ") + count + " items", true, this::togglePinSelected));

@@ -333,6 +333,18 @@ public class SlidePanelSmokeTest {
             equal("Ctrl+V in the list pastes the copied file", 1, (int) onEdt(() -> keys.shelf().items().size()));
             equal("it is the right one", "pasted.txt", onEdt(() -> keys.shelf().items().get(0).getName()));
 
+            // Ctrl+C copies the selected file (into a stand-in clipboard too)
+            java.util.List<java.awt.datatransfer.Transferable> copied = new java.util.ArrayList<>();
+            onEdt(() -> {
+                keys.shelf().setFileClipboard(copied::add);
+                keys.shelf().selectRows(0);
+                return null;
+            });
+            press(list, java.awt.event.KeyEvent.VK_C, java.awt.event.InputEvent.CTRL_DOWN_MASK);
+            equal("Ctrl+C in the list copies once", 1, copied.size());
+            equal("the selected file", java.util.List.of(pasted),
+                    copied.get(0).getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
+
             // Ctrl+F selects the search text, even with the keyboard in the list
             onEdt(() -> {
                 keys.search().setText("hello");
