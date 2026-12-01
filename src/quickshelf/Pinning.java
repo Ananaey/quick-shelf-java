@@ -40,6 +40,37 @@ public final class Pinning {
     }
 
     /**
+     * A copy with the given items taken out and put back at a gap, the way a drag and drop
+     * moves them. The gap counts the spaces between rows of the original list: 0 is above the
+     * first row, {@code items.size()} below the last. The moved items keep their order among
+     * themselves (the list's order, not the order they were given in).
+     *
+     * <p>Pinned items still come first: a pinned item dropped among the unpinned ones stops at
+     * the end of the pinned group, and an unpinned item dropped among the pinned ones stops at
+     * the top of the unpinned group. Items that are not on the list are ignored.
+     */
+    public static List<ShelfItem> movedTo(List<ShelfItem> items, Collection<ShelfItem> moving, int gap) {
+        Set<ShelfItem> chosen = new HashSet<>(moving);
+        int clamped = Math.max(0, Math.min(items.size(), gap));
+        List<ShelfItem> moved = new ArrayList<>();
+        List<ShelfItem> rest = new ArrayList<>();
+        int insertAt = clamped;
+        for (int i = 0; i < items.size(); i++) {
+            ShelfItem item = items.get(i);
+            if (chosen.contains(item)) {
+                moved.add(item);
+                if (i < clamped) {
+                    insertAt--; // rows taken out above the gap move the gap up
+                }
+            } else {
+                rest.add(item);
+            }
+        }
+        rest.addAll(insertAt, moved);
+        return normalized(rest);
+    }
+
+    /**
      * A copy with the given item pinned if it was not, or unpinned if it was. A newly pinned item
      * goes to the end of the pinned group; an unpinned one to the top of the unpinned group. Both
      * are the same position. An item that is not on the list leaves the list unchanged.

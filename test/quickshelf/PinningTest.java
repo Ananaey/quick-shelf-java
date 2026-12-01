@@ -146,6 +146,35 @@ public class PinningTest {
         equal("a negative index is returned unchanged", -1, Pinning.target(mixed, -1, 1));
         equal("with no pins moving works as before", 2, Pinning.target(items("abc"), 1, 1));
 
+        // ---- movedTo: drag and drop to a gap between rows ----
+        List<ShelfItem> five = items("abcde");
+        equal("move a down below c (gap 3)", "bcade", spec(Pinning.movedTo(five, List.of(item("a")), 3)));
+        equal("move e to the very top", "eabcd", spec(Pinning.movedTo(five, List.of(item("e")), 0)));
+        equal("move a to the very end", "bcdea", spec(Pinning.movedTo(five, List.of(item("a")), 5)));
+        equal("dropping just above itself changes nothing", "abcde", spec(Pinning.movedTo(five, List.of(item("c")), 2)));
+        equal("dropping just below itself changes nothing", "abcde", spec(Pinning.movedTo(five, List.of(item("c")), 3)));
+        equal("move c up between a and b", "acbde", spec(Pinning.movedTo(five, List.of(item("c")), 1)));
+        equal("several move as a block, in list order", "bcdae",
+                spec(Pinning.movedTo(five, List.of(item("e"), item("a")), 4)));
+        equal("a block may straddle the gap", "bacde",
+                spec(Pinning.movedTo(five, List.of(item("a"), item("c")), 2)));
+        equal("a gap past the end is clamped", "bcdea", spec(Pinning.movedTo(five, List.of(item("a")), 99)));
+        equal("a negative gap is clamped", "eabcd", spec(Pinning.movedTo(five, List.of(item("e")), -4)));
+        equal("nothing to move changes nothing", "abcde", spec(Pinning.movedTo(five, List.of(), 2)));
+        equal("an item not on the list is ignored", "abcde", spec(Pinning.movedTo(five, List.of(item("z")), 0)));
+        equal("the original list is not changed", "abcde", spec(five));
+        equal("an empty list stays empty", "", spec(Pinning.movedTo(List.of(), List.of(item("a")), 0)));
+
+        List<ShelfItem> pinnedTwo = items("ABcde");
+        equal("pinned items reorder among themselves", "BAcde", spec(Pinning.movedTo(pinnedTwo, List.of(item("b")), 0)));
+        equal("an unpinned item dropped above the pins stops below them", "ABecd",
+                spec(Pinning.movedTo(pinnedTwo, List.of(item("e")), 0)));
+        equal("a pinned item dropped among the unpinned stops at the end of the pins", "BAcde",
+                spec(Pinning.movedTo(pinnedTwo, List.of(item("a")), 4)));
+        equal("a mixed block: each part goes to its own group's edge", "BAdce",
+                spec(Pinning.movedTo(pinnedTwo, List.of(item("a"), item("d")), 2)));
+        check("pins are kept", Pinning.movedTo(pinnedTwo, List.of(item("a")), 5).get(1).isPinned());
+
         TestRunner.finish();
     }
 }
