@@ -140,6 +140,9 @@ public class ShelfView extends JScrollPane {
             // Drag an item out to Explorer, a mail, a chat... (Swing refuses this without a display.)
             list.setDragEnabled(true);
         }
+        // Dragging inside the shelf shows a line between rows where the items will land
+        // (instead of moving the selection around while the mouse moves).
+        list.setDropMode(javax.swing.DropMode.INSERT);
         setTransferHandler(handler);
         getViewport().setTransferHandler(handler);
 
@@ -165,6 +168,8 @@ public class ShelfView extends JScrollPane {
         bindKey(KeyEvent.VK_DELETE, "remove", this::removeSelected);
         bindKey(KeyEvent.VK_F2, "rename", this::renameSelected);
         bindKey(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK, "copy", this::copySelected);
+        bindKey(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK, "move-up", () -> moveSelectedBy(-1));
+        bindKey(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK, "move-down", () -> moveSelectedBy(1));
         bindKey(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK, "paste", this::pasteFromClipboard);
         bindKey(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK, "undo", this::undo);
 
@@ -449,6 +454,92 @@ public class ShelfView extends JScrollPane {
         }
         persistUndoable(before, removalName(1));
         return true;
+    }
+
+    // ---- moving items to a new place (drag inside the shelf, Alt+Up / Alt+Down) ----------
+
+    /**
+     * Moves the selected items one row up (negative delta) or down, as a block, and keeps them
+     * selected. Pinned items stay among the pinned ones. Not while a search hides rows.
+     * Returns false if nothing moved (for example the top row moving up).
+     */
+    boolean moveSelectedBy(int delta) {
+        int[] rows = list.getSelectedIndices();
+        if (rows.length == 0 || delta == 0) {
+            return false;
+        }
+        // Up: the gap above the row above the block. Down: the gap below the row below it.
+        int gap = delta < 0 ? rows[0] + delta : rows[rows.length - 1] + 1 + delta;
+        return moveItemsTo(selectedItems(), gap, false) > 0;
+    }
+
+    /**
+     * Moves the selected items to a gap between displayed rows (0 is above the first row), the
+     * way dropping them there does. Returns how many moved, 0 if the order did not change.
+     */
+    int moveSelectedTo(int gap) {
+        return moveItemsTo(selectedItems(), gap, true);
+    }
+
+    /**
+     * Moves items to a gap and keeps them selected. A drag can be undone (a big selection
+     * dropped in the wrong place is a pain to put back); the one-step keyboard moves cannot,
+     * as the opposite key puts them back.
+     */
+    private int moveItemsTo(List<ShelfItem> moving, int gap, boolean undoable) {
+        if (isSearching() || moving.isEmpty()) {
+            return 0;
+        }
+        List<ShelfItem> before = items();
+        List<ShelfItem> after = Pinning.movedTo(before, moving, gap);
+        if (after.equals(before)) {
+            return 0;
+        }
+        setModelItems(after);
+        List<Integer> rows = new ArrayList<>();
+        for (int i = 0; i < shown.size(); i++) {
+            if (moving.contains(shown.get(i))) {
+                rows.add(i);
+            }
+        }
+        list.setSelectedIndices(rows.stream().mapToInt(Integer::intValue).toArray());
+        if (!rows.isEmpty()) {
+            list.ensureIndexIsVisible(rows.get(0));
+        }
+        if (undoable) {
+            persistUndoable(before, moving.size() == 1 ? "move" : "move " + moving.size() + " items");
+        } else {
+            persist();
+        }
+        return moving.size();
+    }
+
+    /** The items being dragged from this shelf right now, or null when no drag started here. */
+    private transient List<ShelfItem> dragging;
+
+    /** A drag starts from the shelf: what to hand over (the selected files that exist). */
+    Transferable beginDrag() {
+        Transferable files = exportSelected();
+        dragging = files == null ? null : new ArrayList<>(selectedItems());
+        return files;
+    }
+
+    /** The drag that started here is over, wherever it was dropped. */
+    void endDrag() {
+        dragging = null;
+    }
+
+    /** True while a drag from this shelf could be dropped back onto it to reorder. */
+    boolean canDropToReorder() {
+        return dragging != null && !isSearching();
+    }
+
+    /** A drag from this shelf was dropped back onto it, at a gap. Returns how many moved. */
+    int dropToReorder(int gap) {
+        if (!canDropToReorder()) {
+            return 0;
+        }
+        return moveItemsTo(dragging, gap, true);
     }
 
     /**
@@ -920,11 +1011,27 @@ public class ShelfView extends JScrollPane {
 
         @Override
         protected Transferable createTransferable(JComponent component) {
-            return exportSelected();
+            return beginDrag();
+        }
+
+        @Override
+        protected void exportDone(JComponent source, Transferable data, int action) {
+            endDrag();
         }
 
         @Override
         public boolean canImport(TransferSupport support) {
+            if (dragging != null) {
+                // Our own items coming back: a reorder, shown with a line between rows. Refused
+                // while a search hides rows, because "between" would be ambiguous.
+                if (support.isDrop()) {
+                    support.setShowDropLocation(canDropToReorder());
+                }
+                return support.isDrop() && canDropToReorder();
+            }
+            if (support.isDrop()) {
+                support.setShowDropLocation(false); // new files always go to the end
+            }
             return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
         }
 
@@ -933,11 +1040,24 @@ public class ShelfView extends JScrollPane {
             if (!canImport(support)) {
                 return false;
             }
+            if (dragging != null) {
+                return dropToReorder(dropGap(support)) > 0;
+            }
             try {
                 return addFiles(droppedFiles(support)) > 0;
             } catch (UnsupportedFlavorException | IOException e) {
                 return false;
             }
+        }
+
+        /** The gap between rows the drop landed in; the empty space below the rows means the end. */
+        private int dropGap(TransferSupport support) {
+            TransferHandler.DropLocation location = support.getDropLocation();
+            if (location instanceof JList.DropLocation) {
+                int index = ((JList.DropLocation) location).getIndex();
+                return index < 0 ? shown.size() : index;
+            }
+            return shown.size();
         }
 
         @SuppressWarnings("unchecked") // javaFileListFlavor always carries a List<File>

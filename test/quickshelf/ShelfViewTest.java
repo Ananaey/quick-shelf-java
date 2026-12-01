@@ -906,6 +906,107 @@ public class ShelfViewTest {
                 waitFor(() -> menuLabels(cv.buildItemMenu(1)).contains("Copy (off)"), 5000));
         check("Copy path still works for it", menuLabels(cv.buildItemMenu(1)).contains("Copy path"));
 
+        // ---- moving items: drag inside the shelf, Alt+Up / Alt+Down ----
+        Path moveDir = Files.createDirectories(dir.resolve("move"));
+        List<File> abcde = new ArrayList<>();
+        for (String name : List.of("ma.txt", "mb.txt", "mc.txt", "md.txt", "me.txt")) {
+            abcde.add(Files.createFile(moveDir.resolve(name)).toFile());
+        }
+        Path moveStore = dir.resolve("move-store").resolve("shelf.txt");
+        ShelfView mv = new ShelfView(moveStore);
+        mv.addFiles(abcde);
+
+        // a drag that starts here and is dropped back here reorders
+        mv.selectRows(0);
+        check("a drag starts with the selected file", mv.beginDrag() != null);
+        check("and may be dropped back to reorder", mv.canDropToReorder());
+        equal("dropping it below the third row moves it", 1, mv.dropToReorder(3));
+        mv.endDrag();
+        equal("ma is now third", List.of("mb.txt", "mc.txt", "ma.txt", "md.txt", "me.txt"), names(mv));
+        equal("and saved", List.of("mb.txt", "mc.txt", "ma.txt", "md.txt", "me.txt"), names(new ShelfView(moveStore)));
+        equal("it stays selected on its new row", 2, mv.selectedRow());
+        check("after the drag ends nothing can be dropped to reorder", !mv.canDropToReorder());
+        equal("and a stray reorder does nothing", 0, mv.dropToReorder(0));
+        equal("the menu offers to undo the move", "Undo move", mv.undoMenuText());
+        check("undo", mv.undo());
+        equal("the old order is back", List.of("ma.txt", "mb.txt", "mc.txt", "md.txt", "me.txt"), names(mv));
+
+        // several at once
+        mv.selectRows(0, 2);
+        mv.beginDrag();
+        equal("two dragged to the end", 2, mv.dropToReorder(5));
+        mv.endDrag();
+        equal("they move as a block in their order", List.of("mb.txt", "md.txt", "me.txt", "ma.txt", "mc.txt"), names(mv));
+        equal("both stay selected", 2, mv.selectedCount());
+        equal("the undo says how many", "Undo move 2 items", mv.undoMenuText());
+        mv.undo();
+
+        // dropping in its own place changes nothing and keeps the old undo
+        mv.removeAt(4);
+        mv.selectRows(1);
+        mv.beginDrag();
+        equal("dropped right where it was", 0, mv.dropToReorder(2));
+        mv.endDrag();
+        equal("so the removal can still be undone", "Undo remove", mv.undoMenuText());
+        mv.undo();
+
+        // pinned items stay on top
+        mv.selectRows(1);
+        mv.togglePinSelected(); // mb pinned: goes to the top
+        equal("mb pinned on top", List.of("mb.txt", "ma.txt", "mc.txt", "md.txt", "me.txt"), names(mv));
+        mv.selectRows(4);
+        mv.beginDrag();
+        equal("an unpinned item dropped above the pins", 1, mv.dropToReorder(0));
+        mv.endDrag();
+        equal("stops just below them", List.of("mb.txt", "me.txt", "ma.txt", "mc.txt", "md.txt"), names(mv));
+        check("and is still unpinned", mv.isPinnedAt(0) && !mv.isPinnedAt(1));
+
+        // not while searching
+        mv.setQuery("mc.txt");
+        mv.selectRows(0);
+        mv.beginDrag();
+        check("a drag during a search cannot be dropped to reorder", !mv.canDropToReorder());
+        equal("and nothing moves", 0, mv.dropToReorder(0));
+        mv.endDrag();
+        mv.setQuery("");
+
+        // a drag of only missing files hands nothing over, so there is nothing to drop back
+        Files.delete(abcde.get(3).toPath()); // md
+        mv.selectRows(4);
+        check("a missing file cannot be dragged", mv.beginDrag() == null);
+        check("so there is no reorder either", !mv.canDropToReorder());
+        mv.endDrag();
+
+        // Alt+Up / Alt+Down
+        javax.swing.Action altUp = mv.boundAction(java.awt.event.KeyEvent.VK_UP, java.awt.event.InputEvent.ALT_DOWN_MASK);
+        javax.swing.Action altDown = mv.boundAction(java.awt.event.KeyEvent.VK_DOWN, java.awt.event.InputEvent.ALT_DOWN_MASK);
+        check("Alt+Up and Alt+Down are bound", altUp != null && altDown != null);
+        mv.selectRows(2); // ma
+        altDown.actionPerformed(null);
+        equal("Alt+Down moves the item one row down", List.of("mb.txt", "me.txt", "mc.txt", "ma.txt", "md.txt"), names(mv));
+        equal("and it stays selected", 3, mv.selectedRow());
+        check("a keyboard move is not offered as undo (Alt+Up puts it back)", !mv.canUndo());
+        altUp.actionPerformed(null);
+        altUp.actionPerformed(null);
+        equal("Alt+Up twice: one above where it started", List.of("mb.txt", "ma.txt", "me.txt", "mc.txt", "md.txt"), names(mv));
+        check("it cannot climb above the pinned item", !mv.moveSelectedBy(-1));
+        equal("so it stays second", 1, mv.selectedRow());
+        mv.selectRows(0);
+        check("the only pinned item cannot move down out of the pins", !mv.moveSelectedBy(1));
+        mv.selectRows(4);
+        check("the last row cannot move down", !mv.moveSelectedBy(1));
+        mv.selectRows(2, 3);
+        check("a block moves up together", mv.moveSelectedBy(-1));
+        equal("me and mc moved above ma", List.of("mb.txt", "me.txt", "mc.txt", "ma.txt", "md.txt"), names(mv));
+        equal("both still selected", 2, mv.selectedCount());
+        equal("saved", names(mv), names(new ShelfView(moveStore)));
+        mv.clearSelectionForTest();
+        check("nothing selected moves nothing", !mv.moveSelectedBy(1));
+        mv.setQuery("me.txt");
+        mv.selectRows(0);
+        check("no keyboard moves during a search either", !mv.moveSelectedBy(1));
+        mv.setQuery("");
+
         TestRunner.finish();
     }
 }

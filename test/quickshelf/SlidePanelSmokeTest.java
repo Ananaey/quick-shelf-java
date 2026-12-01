@@ -345,6 +345,19 @@ public class SlidePanelSmokeTest {
             equal("the selected file", java.util.List.of(pasted),
                     copied.get(0).getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor));
 
+            // Alt+Down / Alt+Up move the selected item
+            java.io.File second = Files.createFile(files.resolve("second.txt")).toFile();
+            onEdt(() -> {
+                keys.shelf().addFiles(java.util.List.of(second));
+                keys.shelf().selectRows(0);
+                return null;
+            });
+            press(list, java.awt.event.KeyEvent.VK_DOWN, java.awt.event.InputEvent.ALT_DOWN_MASK);
+            equal("Alt+Down moves the item down", "pasted.txt", onEdt(() -> keys.shelf().items().get(1).getName()));
+            equal("and keeps it selected", 1, (int) onEdt(() -> keys.shelf().selectedRow()));
+            press(list, java.awt.event.KeyEvent.VK_UP, java.awt.event.InputEvent.ALT_DOWN_MASK);
+            equal("Alt+Up moves it back", "pasted.txt", onEdt(() -> keys.shelf().items().get(0).getName()));
+
             // Ctrl+F selects the search text, even with the keyboard in the list
             onEdt(() -> {
                 keys.search().setText("hello");
