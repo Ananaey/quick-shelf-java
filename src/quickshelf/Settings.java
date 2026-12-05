@@ -12,11 +12,12 @@ import java.util.Properties;
 
 /**
  * Small user preferences, kept in %APPDATA%\QuickShelf\settings.properties.
- * Right now that is only the theme. Loading never fails: a missing or damaged file means defaults.
+ * The theme, the shelf width and whether it closes after opening something. Loading never fails: a missing or damaged file means defaults.
  */
 public final class Settings {
     static final String THEME_KEY = "theme";
     static final String WIDTH_KEY = "width";
+    static final String CLOSE_AFTER_OPENING_KEY = "closeAfterOpening";
     static final String AUTO = "auto";
 
     private final Path file; // null means "never written to disk"
@@ -73,6 +74,16 @@ public final class Settings {
 
     public void setPanelWidth(int width) {
         values.setProperty(WIDTH_KEY, Integer.toString(PanelLayout.clampWidth(width)));
+    }
+
+    /** Whether the shelf slides shut once something has been opened from it. Off unless chosen. */
+    public boolean closeAfterOpening() {
+        String text = values.getProperty(CLOSE_AFTER_OPENING_KEY);
+        return text != null && text.strip().equalsIgnoreCase("true");
+    }
+
+    public void setCloseAfterOpening(boolean close) {
+        values.setProperty(CLOSE_AFTER_OPENING_KEY, Boolean.toString(close));
     }
 
     /** Writes the file via a temp copy so a crash cannot leave it half-written. */

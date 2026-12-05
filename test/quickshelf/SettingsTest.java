@@ -90,6 +90,21 @@ public class SettingsTest {
         equal("default file name", "settings.properties", Settings.defaultPath().getFileName().toString());
         equal("it sits next to the shelf file", ShelfStorage.defaultPath().getParent(), Settings.defaultPath().getParent());
 
+        // ---- close after opening ----
+        java.nio.file.Path closeFile = java.nio.file.Files.createTempDirectory("qs-close").resolve("settings.properties");
+        Settings fresh = Settings.load(closeFile);
+        TestRunner.check("close after opening is off to begin with", !fresh.closeAfterOpening());
+        fresh.setCloseAfterOpening(true);
+        fresh.save();
+        TestRunner.check("turning it on is remembered", Settings.load(closeFile).closeAfterOpening());
+        fresh.setCloseAfterOpening(false);
+        fresh.save();
+        TestRunner.check("and so is turning it off", !Settings.load(closeFile).closeAfterOpening());
+        java.nio.file.Files.writeString(closeFile, "closeAfterOpening=maybe\n");
+        TestRunner.check("nonsense counts as off", !Settings.load(closeFile).closeAfterOpening());
+        java.nio.file.Files.writeString(closeFile, "closeAfterOpening= TRUE \n");
+        TestRunner.check("case and spaces do not matter", Settings.load(closeFile).closeAfterOpening());
+
         TestRunner.finish();
     }
 }
