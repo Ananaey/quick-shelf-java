@@ -1007,6 +1007,36 @@ public class ShelfViewTest {
         check("no keyboard moves during a search either", !mv.moveSelectedBy(1));
         mv.setQuery("");
 
+        // ---- being told that something was opened ----
+        ShelfView ov = new ShelfView(dir.resolve("opened-store").resolve("shelf.txt"));
+        File o1 = Files.createFile(dir.resolve("o1.txt")).toFile();
+        File o2 = Files.createFile(dir.resolve("o2.txt")).toFile();
+        File oGone = Files.createFile(dir.resolve("o-gone.txt")).toFile();
+        ov.addFiles(Arrays.asList(o1, o2, oGone));
+        Files.delete(oGone.toPath());
+        ov.setOpener(new PathOpener(file -> { }));
+        int[] told = {0};
+        ov.setOnOpened(() -> told[0]++);
+        check("opening a row", ov.openAt(0));
+        equal("is reported once", 1, told[0]);
+        ov.selectRows(0, 1);
+        equal("opening two selected", 2, ov.openSelected());
+        equal("is reported once, not per item", 2, told[0]);
+        check("search Enter opens the first row", ov.openFirstVisible());
+        equal("and is reported", 3, told[0]);
+        check("a missing file does not open", !ov.openAt(2));
+        ov.selectRows(2);
+        equal("nor as a selection", 0, ov.openSelected());
+        check("a row that is not there does not open", !ov.openAt(9));
+        equal("and none of those are reported", 3, told[0]);
+        ov.showInFolderAt(0);
+        equal("showing in the folder is not opening", 3, told[0]);
+
+        // extra menu entries go at the end
+        ov.setMenuExtras(menu -> menu.add(new javax.swing.JMenuItem("Extra")));
+        List<String> withExtra = menuLabels(ov.buildTidyMenu());
+        equal("an added entry is last", "Extra", withExtra.get(withExtra.size() - 1));
+
         TestRunner.finish();
     }
 }

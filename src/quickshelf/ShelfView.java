@@ -91,6 +91,10 @@ public class ShelfView extends JScrollPane {
     /** Where Paste reads from. Only read when the user pastes, never just to show a menu. */
     private transient Supplier<Transferable> clipboardSource = ShelfView::readSystemClipboard;
     private transient PathOpener opener = new PathOpener();
+    /** Runs after something was really opened (once, however many items there were). */
+    private transient Runnable onOpened = () -> { };
+    /** Lets whoever shows the shelf add its own entries to the end of the tidy-up menu. */
+    private transient Consumer<JPopupMenu> menuExtras = menu -> { };
     private transient Consumer<String> clipboard = ShelfView::copyToSystemClipboard;
     private transient Consumer<Transferable> fileClipboard = ShelfView::putFilesOnSystemClipboard;
     private final transient ShelfStorage storage;
@@ -227,7 +231,18 @@ public class ShelfView extends JScrollPane {
         }
         boolean opened = opener.open(shown.get(index).getPath());
         list.repaint(); // refresh the dimmed "not found" look
+        if (opened) {
+            onOpened.run();
+        }
         return opened;
+    }
+
+    void setOnOpened(Runnable action) {
+        this.onOpened = action;
+    }
+
+    void setMenuExtras(Consumer<JPopupMenu> extras) {
+        this.menuExtras = extras;
     }
 
     boolean showInFolderAt(int index) {
@@ -618,6 +633,9 @@ public class ShelfView extends JScrollPane {
             }
         }
         list.repaint(); // refresh the dimmed "not found" look
+        if (opened > 0) {
+            onOpened.run();
+        }
         return opened;
     }
 
@@ -796,6 +814,7 @@ public class ShelfView extends JScrollPane {
                 missing > 0 && !isSearching(), this::removeMissing));
         menu.addSeparator();
         menu.add(menuItem(undoMenuText(), canUndo(), this::undo));
+        menuExtras.accept(menu);
         return menu;
     }
 

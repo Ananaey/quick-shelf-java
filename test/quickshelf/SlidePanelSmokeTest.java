@@ -60,6 +60,73 @@ public class SlidePanelSmokeTest {
         mouse(grip, java.awt.event.MouseEvent.MOUSE_RELEASED, toX);
     }
 
+    /** "Close after opening": off by default, switched on from the menu, remembered. */
+    private static void closeAfterOpeningScenario(Path folder) throws Exception {
+        Path files = Files.createDirectories(folder.resolve("close-after"));
+        java.io.File note = Files.createFile(files.resolve("note.txt")).toFile();
+        Path settingsFile = files.resolve("settings.properties");
+        SlidePanel p = onEdt(() -> new SlidePanel(files.resolve("shelf.txt"), Settings.load(settingsFile)));
+        try {
+            java.util.List<java.io.File> launched = new java.util.ArrayList<>();
+            onEdt(() -> {
+                p.shelf().addFiles(java.util.List.of(note));
+                p.shelf().setOpener(new PathOpener(launched::add));
+                p.toggle();
+                return null;
+            });
+            waitForAnimation(p);
+
+            onEdt(() -> p.shelf().openAt(0));
+            check("by default the shelf stays open after opening", onEdt(p::isOpen));
+
+            javax.swing.JCheckBoxMenuItem off = onEdt(() -> closeOption(p));
+            check("the menu has the option, unticked", !off.isSelected());
+            onEdt(() -> {
+                off.doClick(0);
+                p.search().setText("note");
+                return null;
+            });
+            check("ticking it is saved", Settings.load(settingsFile).closeAfterOpening());
+            check("the menu shows the tick next time", onEdt(() -> closeOption(p).isSelected()));
+
+            press(p.search(), java.awt.event.KeyEvent.VK_ENTER, 0);
+            equal("Enter in the search box still opens the match", 2, launched.size());
+            check("and the shelf closes", !onEdt(p::isOpen));
+            equal("with the search cleared", "", onEdt(() -> p.search().getText()));
+            waitForAnimation(p);
+
+            onEdt(() -> {
+                p.toggle();
+                return null;
+            });
+            waitForAnimation(p);
+            Files.delete(note.toPath());
+            onEdt(() -> p.shelf().openAt(0));
+            check("a file that cannot be opened leaves the shelf open", onEdt(p::isOpen));
+
+            onEdt(() -> {
+                closeOption(p).doClick(0);
+                return null;
+            });
+            check("unticking it is saved", !Settings.load(settingsFile).closeAfterOpening());
+        } finally {
+            onEdt(() -> {
+                p.dispose();
+                return null;
+            });
+        }
+    }
+
+    /** The "Close after opening" entry of a freshly built menu. */
+    private static javax.swing.JCheckBoxMenuItem closeOption(SlidePanel p) {
+        for (java.awt.Component part : p.shelf().buildTidyMenu().getComponents()) {
+            if (part instanceof javax.swing.JCheckBoxMenuItem) {
+                return (javax.swing.JCheckBoxMenuItem) part;
+            }
+        }
+        throw new IllegalStateException("the menu has no check box");
+    }
+
     /** Drags the left edge to resize the shelf, and checks the width is kept and remembered. */
     private static void resizeScenario(Path folder) throws Exception {
         Path settingsFile = folder.resolve("resize-settings.properties");
@@ -503,6 +570,7 @@ public class SlidePanelSmokeTest {
             keyboardScenario(store.getParent());
             screenScenario(store.getParent());
             resizeScenario(store.getParent());
+            closeAfterOpeningScenario(store.getParent());
 
             // The theme choice is remembered: click the button, then open a second panel.
             Path settingsFile = store.getParent().resolve("settings.properties");

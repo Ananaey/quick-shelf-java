@@ -31,10 +31,12 @@ import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JWindow;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -116,6 +118,8 @@ public class SlidePanel {
         this.screenSource = screenSource;
         this.shelf = new ShelfView(storageFile);
         this.search = new SearchField(shelf::setQuery);
+        shelf.setOnOpened(this::afterOpening);
+        shelf.setMenuExtras(this::addOptions);
         this.preferredWidth = settings.panelWidth();
         applyScreen(screenSource.get());
         buildPanel();
@@ -163,6 +167,35 @@ public class SlidePanel {
     public void close() {
         if (open) {
             toggle();
+        }
+    }
+
+    /**
+     * Something was opened from the shelf. If the user chose that, get out of the way: slide
+     * shut and clear the search, so the next time starts with the whole shelf.
+     */
+    private void afterOpening() {
+        if (settings.closeAfterOpening()) {
+            search.setText("");
+            close();
+        }
+    }
+
+    /** The panel's own entries in the menu: options that are about the window, not the items. */
+    private void addOptions(JPopupMenu menu) {
+        JCheckBoxMenuItem closeAfter = new JCheckBoxMenuItem("Close after opening", settings.closeAfterOpening());
+        closeAfter.addActionListener(event -> rememberCloseAfterOpening(closeAfter.isSelected()));
+        menu.addSeparator();
+        menu.add(closeAfter);
+    }
+
+    private void rememberCloseAfterOpening(boolean close) {
+        settings.setCloseAfterOpening(close);
+        try {
+            settings.save();
+        } catch (IOException e) {
+            // The choice still works until the app is closed.
+            System.err.println("Quick Shelf: could not save settings: " + e.getMessage());
         }
     }
 
