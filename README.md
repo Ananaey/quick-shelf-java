@@ -19,6 +19,7 @@ Java is already bundled, so you do not need to install anything. The app is not 
 - **Add:** drag files or folders from Explorer onto the open shelf.
 - **Paste:** copy files in Explorer (Ctrl+C), then click the shelf list and press **Ctrl+V** (or use **Paste from clipboard** in the menu). Text with one path per line works too, including Windows' "Copy as path". Paths that do not exist, and relative paths, are skipped. The clipboard is only read when you paste.
 - **Open:** double-click an item, or select it and press Enter.
+- **Get out of the way:** tick **Close after opening** in the ⋮ menu and the shelf slides shut once you open something, with the search cleared for next time. It stays open if nothing could be opened (a missing file) and when you only use **Show in folder**. Off unless you turn it on, and remembered.
 - **Rename:** select an item and press **F2** (or right-click, **Rename...**) to give it a short display name of your own, such as "Budget" for `Q3_final_v7.xlsx`. Only the name on the shelf changes: the file itself is never renamed. Leave the box empty to go back to the file name. Search finds an item by either name, and sorting follows the name you see.
 - **Tidy up:** the ⋮ button in the header (or a right-click on the empty space below the items) has **Sort A-Z** (numbers count by value, so `file2` comes before `file10`), **Folders first**, **Remove N missing items** (files that no longer exist), and **Undo** for the last one of those. Pinned items always stay on top. These are switched off while a search is active.
 - **Select several:** Ctrl-click or Shift-click to pick more than one item, or press Ctrl+A for all of them. Then Enter opens them all (up to 10 at once), Delete removes them, and the right-click menu can copy all their paths (one per line), pin or unpin them together, or remove them. Dragging out takes the whole selection.
@@ -37,7 +38,7 @@ Java is already bundled, so you do not need to install anything. The app is not 
 - **Fits your screen:** the shelf shrinks on short screens so it is never cut off, and it re-checks the screen every couple of seconds and every time it opens, so docking a laptop, changing resolution or scaling, or moving the taskbar does not leave it off-screen.
 - **One copy at a time:** starting Quick Shelf again (for example from the Start menu while it is already in the tray) does not open a second one. The copy that is already running slides the shelf open and the new one exits. It uses a port on this computer only (47831), and if another program owns that port Quick Shelf still runs.
 
-Your shelf is saved in `%APPDATA%\QuickShelf\shelf.txt`, one path per line, with `[pinned]` in front of pinned ones and your display name after the path (separated by a tab). Your theme choice and shelf width are in `settings.properties` in the same folder (delete that file to go back to following Windows and the default width).
+Your shelf is saved in `%APPDATA%\QuickShelf\shelf.txt`, one path per line, with `[pinned]` in front of pinned ones and your display name after the path (separated by a tab). Your theme choice, shelf width and menu option are in `settings.properties` in the same folder (delete that file to go back to following Windows and the default width).
 
 ## Run from source
 
@@ -96,4 +97,5 @@ git push origin v0.2.0
 - [x] Day 20: undo a removal with Ctrl+Z (or the menu), which names what it will undo
 - [x] Day 21: copy items with Ctrl+C (or the menu) and paste them into Explorer, a chat or a text box
 - [x] Day 22: drag items to a new place inside the shelf, or move them with Alt+Up / Alt+Down
+- [x] Day 23: optional "Close after opening", remembered between runs
 - [ ] Later: named groups, a real installer (needs WiX), code signing
