@@ -165,7 +165,8 @@ public class AsyncCacheTest {
         gate3.countDown();
         check("they all finish, one after the other", eventually(() -> finished.get() == 20));
         equal("and never more than one ran at a time", 1, mostAtOnce.get());
-        check("the answers are right", single.get(19).equals("v19"));
+        // The counter moves just before the last answer is stored, so wait for the answer itself.
+        check("the answers are right", eventually(() -> single.get(19).equals("v19")));
         single.close();
 
         // ---- many readers at once never cause the same key to be looked up twice ----
