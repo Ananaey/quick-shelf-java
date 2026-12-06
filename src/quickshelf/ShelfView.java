@@ -23,7 +23,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -98,6 +100,9 @@ public class ShelfView extends JScrollPane {
     /** Lets whoever shows the shelf add its own entries to the end of the tidy-up menu. */
     private transient Consumer<JPopupMenu> menuExtras = menu -> { };
     private transient Consumer<String> clipboard = ShelfView::copyToSystemClipboard;
+    private transient Supplier<Path> exportTarget = () -> askForFile(true);
+    private transient Supplier<Path> importSource = () -> askForFile(false);
+    private transient Consumer<String> notice = this::showNotice;
     private transient Consumer<Transferable> fileClipboard = ShelfView::putFilesOnSystemClipboard;
     private final transient ShelfStorage storage;
     private transient Theme theme = Theme.DARK;
@@ -346,6 +351,168 @@ public class ShelfView extends JScrollPane {
                 "Name for this item (leave empty to use the file name):", "Rename",
                 JOptionPane.PLAIN_MESSAGE, null, null, current);
         return answer == null ? null : answer.toString();
+    }
+
+    // ---- export and import ------------------------------------------------------------
+
+    /** What an import did, in numbers. */
+    static final class ImportReport {
+        final int added;
+        final int alreadyThere;
+        final int notFound;
+
+        ImportReport(int added, int alreadyThere, int notFound) {
+            this.added = added;
+            this.alreadyThere = alreadyThere;
+            this.notFound = notFound;
+        }
+
+        String message() {
+            StringBuilder text = new StringBuilder();
+            text.append(added == 0 ? "Nothing new was added." : "Added " + plural(added, "item") + ".");
+            if (alreadyThere > 0) {
+                text.append(' ').append(alreadyThere == 1 ? "1 was" : alreadyThere + " were").append(" already on the shelf.");
+            }
+            if (notFound > 0) {
+                text.append(' ').append(notFound == 1 ? "1 was" : notFound + " were").append(" not found on this computer.");
+            }
+            return text.toString();
+        }
+    }
+
+    static String plural(int count, String word) {
+        return count + " " + word + (count == 1 ? "" : "s");
+    }
+
+    /**
+     * Writes the whole shelf (not just what a search shows) to a file, in the same format the
+     * shelf is saved in, with pins and names. Returns how many items were written; an empty shelf
+     * writes nothing and returns 0.
+     */
+    int exportTo(Path file) throws IOException {
+        if (model.isEmpty()) {
+            return 0;
+        }
+        new ShelfStorage(file).saveEntries(entriesOf(items()));
+        return model.size();
+    }
+
+    /**
+     * Adds the items listed in a file written by {@link #exportTo}. Items already on the shelf
+     * keep what they have, items whose file does not exist here and relative paths are skipped,
+     * pins and names come along, and the whole import can be undone. The file is only read.
+     */
+    ImportReport importFrom(Path file) throws IOException {
+        List<ShelfItem> current = items();
+        Set<ShelfItem> seen = new HashSet<>(current);
+        List<ShelfItem> added = new ArrayList<>();
+        int already = 0;
+        int notFound = 0;
+        for (ShelfStorage.Entry entry : ShelfStorage.readFile(file)) {
+            ShelfItem item = new ShelfItem(entry.path, entry.pinned, entry.label);
+            if (!entry.path.isAbsolute() || !item.exists()) {
+                notFound++;
+            } else if (!seen.add(item)) {
+                already++;
+            } else {
+                added.add(item);
+            }
+        }
+        if (!added.isEmpty()) {
+            List<ShelfItem> all = new ArrayList<>(current);
+            all.addAll(added);
+            setModelItems(Pinning.normalized(all));
+            prefetch(added);
+            persistUndoable(current, "import of " + plural(added.size(), "item"));
+        }
+        return new ImportReport(added.size(), already, notFound);
+    }
+
+    /** Replaces the file chooser for Export, so a test needs no dialog. Null means "cancelled". */
+    void setExportTarget(Supplier<Path> target) {
+        this.exportTarget = target;
+    }
+
+    void setImportSource(Supplier<Path> source) {
+        this.importSource = source;
+    }
+
+    /** Replaces the message box that tells the user what happened. */
+    void setNotice(Consumer<String> notice) {
+        this.notice = notice;
+    }
+
+    /** Asks where to save, then exports. Returns how many items were written. */
+    int exportWithDialog() {
+        if (model.isEmpty()) {
+            return 0;
+        }
+        Path target = exportTarget.get();
+        if (target == null) {
+            return 0;
+        }
+        try {
+            int count = exportTo(target);
+            notice.accept("Saved " + plural(count, "item") + " to " + target.getFileName() + ".");
+            return count;
+        } catch (IOException | RuntimeException e) {
+            notice.accept("Could not save the file: " + e.getMessage());
+            return 0;
+        }
+    }
+
+    /** Asks which file to read, then imports it. Returns how many items were added. */
+    int importWithDialog() {
+        Path source = importSource.get();
+        if (source == null) {
+            return 0;
+        }
+        try {
+            ImportReport report = importFrom(source);
+            notice.accept(report.message());
+            return report.added;
+        } catch (IOException | RuntimeException e) {
+            notice.accept("That file could not be read as a shelf.");
+            return 0;
+        }
+    }
+
+    private Path askForFile(boolean save) {
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setDialogTitle(save ? "Export shelf" : "Import shelf");
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Text files (*.txt)", "txt"));
+        java.awt.Window owner = SwingUtilities.getWindowAncestor(list);
+        if (save) {
+            chooser.setSelectedFile(new File("QuickShelf-backup.txt"));
+            if (chooser.showSaveDialog(owner) != javax.swing.JFileChooser.APPROVE_OPTION) {
+                return null;
+            }
+            File chosen = chooser.getSelectedFile();
+            if (!chosen.getName().contains(".")) {
+                chosen = new File(chosen.getParentFile(), chosen.getName() + ".txt");
+            }
+            if (chosen.exists() && JOptionPane.showConfirmDialog(owner,
+                    chosen.getName() + " already exists. Replace it?", "Export shelf",
+                    JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                return null;
+            }
+            return chosen.toPath();
+        }
+        return chooser.showOpenDialog(owner) == javax.swing.JFileChooser.APPROVE_OPTION
+                ? chooser.getSelectedFile().toPath() : null;
+    }
+
+    private void showNotice(String message) {
+        JOptionPane.showMessageDialog(SwingUtilities.getWindowAncestor(list), message, "Quick Shelf",
+                JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private static List<ShelfStorage.Entry> entriesOf(List<ShelfItem> items) {
+        List<ShelfStorage.Entry> entries = new ArrayList<>();
+        for (ShelfItem item : items) {
+            entries.add(new ShelfStorage.Entry(item.getPath(), item.isPinned(), item.getLabel()));
+        }
+        return entries;
     }
 
     /**
@@ -824,6 +991,9 @@ public class ShelfView extends JScrollPane {
                 missing > 0 && !isSearching(), this::removeMissing));
         menu.addSeparator();
         menu.add(menuItem(undoMenuText(), canUndo(), this::undo));
+        menu.addSeparator();
+        menu.add(menuItem("Export shelf...", !model.isEmpty(), this::exportWithDialog));
+        menu.add(menuItem("Import shelf...", true, this::importWithDialog));
         menuExtras.accept(menu);
         return menu;
     }
@@ -904,12 +1074,8 @@ public class ShelfView extends JScrollPane {
 
     private void persist() {
         undoSnapshot = null; // every change makes an older undo stale (undoable ones set a new one)
-        List<ShelfStorage.Entry> entries = new ArrayList<>();
-        for (ShelfItem item : items()) {
-            entries.add(new ShelfStorage.Entry(item.getPath(), item.isPinned(), item.getLabel()));
-        }
         try {
-            storage.saveEntries(entries);
+            storage.saveEntries(entriesOf(items()));
         } catch (IOException e) {
             // A failed save must never break the shelf; the items are still in memory.
             System.err.println("Quick Shelf: could not save the shelf: " + e.getMessage());

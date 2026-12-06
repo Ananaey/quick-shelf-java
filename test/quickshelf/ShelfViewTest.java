@@ -309,11 +309,12 @@ public class ShelfViewTest {
         ShelfView tidy2 = new ShelfView(tidyStore);
 
         equal("a menu on an empty shelf can only paste", List.of("Paste from clipboard",
-                "Sort A-Z (off)", "Folders first (off)", "No missing items (off)", "Undo (off)"), menuLabels(tidy2.buildTidyMenu()));
+                "Sort A-Z (off)", "Folders first (off)", "No missing items (off)", "Undo (off)", "Export shelf... (off)", "Import shelf..."),
+                menuLabels(tidy2.buildTidyMenu()));
         tidy2.addFiles(Arrays.asList(t10, tFolder, t2, tA));
         equal("added in this order", List.of("file10.txt", "zdir", "file2.txt", "a.txt"), names(tidy2));
         equal("the menu offers sorting once there is something to sort",
-                List.of("Paste from clipboard", "Sort A-Z", "Folders first", "No missing items (off)", "Undo (off)"),
+                List.of("Paste from clipboard", "Sort A-Z", "Folders first", "No missing items (off)", "Undo (off)", "Export shelf...", "Import shelf..."),
                 menuLabels(tidy2.buildTidyMenu()));
 
         check("sort A-Z changes the order", tidy2.sortByName());
@@ -383,7 +384,7 @@ public class ShelfViewTest {
         check("sorting is off while searching", !tidy2.sortByName() && !tidy2.sortFoldersFirst());
         equal("so is removing missing items", 0, tidy2.removeMissing());
         equal("the menu says so (paste still works while searching)",
-                List.of("Paste from clipboard", "Sort A-Z (off)", "Folders first (off)", "Remove 3 missing items (off)", "Undo (off)"),
+                List.of("Paste from clipboard", "Sort A-Z (off)", "Folders first (off)", "Remove 3 missing items (off)", "Undo (off)", "Export shelf...", "Import shelf..."),
                 menuLabels(tidy2.buildTidyMenu()));
         tidy2.setQuery("");
 
@@ -1060,6 +1061,122 @@ public class ShelfViewTest {
         Files.delete(twelveFiles.get(2).toPath());
         check("a missing file does not open", !nv.openNumber(3));
         equal("and the shortcut count stays nine", 9, ShelfView.NUMBERED_ROWS);
+
+        // ---- export and import ----
+        Path xDir = Files.createDirectories(dir.resolve("xfer"));
+        File x1 = Files.createFile(xDir.resolve("x1.txt")).toFile();
+        File x2 = Files.createFile(xDir.resolve("x2.txt")).toFile();
+        File x3 = Files.createFile(xDir.resolve("x3.txt")).toFile();
+        File x4 = Files.createFile(xDir.resolve("x4.txt")).toFile();
+        ShelfView src = new ShelfView(dir.resolve("xfer-src").resolve("shelf.txt"));
+        Path backup = dir.resolve("xfer-out").resolve("backup.txt");
+        equal("an empty shelf exports nothing", 0, src.exportTo(backup));
+        check("and writes no file", !Files.exists(backup));
+        src.addFiles(Arrays.asList(x1, x2, x3));
+        src.selectRows(2);
+        src.togglePinSelected(); // x3 pinned: first
+        src.setLabelAt(1, "First one");
+        src.setQuery("x1.txt"); // a search must not shrink the export
+        equal("export writes the whole shelf", 3, src.exportTo(backup));
+        src.setQuery("");
+        equal("in the shelf's own format, with pins and names", List.of("x3.txt", "x1.txt", "x2.txt"),
+                names(new ShelfView(backup)));
+        ShelfView readBack = new ShelfView(backup);
+        check("the pin is in the file", readBack.isPinnedAt(0) && !readBack.isPinnedAt(1));
+        equal("and the name", "First one", readBack.displayNameAt(1));
+
+        // import into an empty shelf
+        ShelfView dst = new ShelfView(dir.resolve("xfer-dst").resolve("shelf.txt"));
+        ShelfView.ImportReport first = dst.importFrom(backup);
+        equal("three added", 3, first.added);
+        equal("none were there", 0, first.alreadyThere);
+        equal("none were missing", 0, first.notFound);
+        equal("added in order, pinned first", List.of("x3.txt", "x1.txt", "x2.txt"), names(dst));
+        check("the pin came along", dst.isPinnedAt(0));
+        equal("and the name", "First one", dst.displayNameAt(1));
+        equal("saved", names(dst), names(new ShelfView(dir.resolve("xfer-dst").resolve("shelf.txt"))));
+        equal("the message", "Added 3 items.", first.message());
+        equal("the menu offers to undo it", "Undo import of 3 items", dst.undoMenuText());
+        check("undo removes exactly those", dst.undo());
+        equal("the shelf is empty again", 0, dst.items().size());
+
+        // import into a shelf that has some of it, plus a file that is gone
+        dst.addFiles(List.of(x2, x4));
+        dst.setLabelAt(0, "Mine"); // x2 keeps its own name
+        Files.delete(x1.toPath());
+        ShelfView.ImportReport second = dst.importFrom(backup);
+        equal("only x3 is new", 1, second.added);
+        equal("x2 was already there", 1, second.alreadyThere);
+        equal("x1 is gone from this computer", 1, second.notFound);
+        equal("the pinned one goes to the top", List.of("x3.txt", "x2.txt", "x4.txt"), names(dst));
+        equal("an item already there keeps its own name", "Mine", dst.displayNameAt(1));
+        equal("the message says all of it", "Added 1 item. 1 was already on the shelf. 1 was not found on this computer.",
+                second.message());
+        ShelfView.ImportReport again = dst.importFrom(backup);
+        equal("importing again adds nothing", 0, again.added);
+        equal("and says so", "Nothing new was added. 2 were already on the shelf. 1 was not found on this computer.",
+                again.message());
+        check("an import that added nothing keeps the earlier undo", dst.canUndo());
+        equal("the earlier one", "Undo import of 1 item", dst.undoMenuText());
+
+        // files that are not a shelf
+        Path prose = xDir.resolve("notes.txt");
+        Files.writeString(prose, "buy milk\n  \n# a comment\nsome/relative/path.txt\n");
+        ShelfView.ImportReport junk = dst.importFrom(prose);
+        equal("lines that are not real full paths add nothing", 0, junk.added);
+        equal("and count as not found", 2, junk.notFound);
+        boolean threw = false;
+        try {
+            dst.importFrom(xDir.resolve("no-such-file.txt"));
+        } catch (java.io.IOException problem) {
+            threw = true;
+        }
+        check("a missing file is an error", threw);
+
+        // the dialog layer, with stand-ins for the chooser and the message box
+        ShelfView dv = new ShelfView(dir.resolve("xfer-dialog").resolve("shelf.txt"));
+        List<String> notices = new ArrayList<>();
+        dv.setNotice(notices::add);
+        Path chosenOut = dir.resolve("xfer-dialog-out").resolve("saved.txt");
+        Path[] choice = {null};
+        dv.setExportTarget(() -> choice[0]);
+        dv.setImportSource(() -> choice[0]);
+        equal("exporting an empty shelf asks nothing and says nothing", 0, dv.exportWithDialog());
+        equal("no message", 0, notices.size());
+        dv.addFiles(Arrays.asList(x2, x4));
+        choice[0] = null;
+        equal("cancelling the export does nothing", 0, dv.exportWithDialog());
+        equal("and shows no message", 0, notices.size());
+        choice[0] = chosenOut;
+        equal("export through the dialog", 2, dv.exportWithDialog());
+        equal("says how many and where", List.of("Saved 2 items to saved.txt."), notices);
+        check("the file exists", Files.exists(chosenOut));
+        choice[0] = null;
+        equal("cancelling the import does nothing", 0, dv.importWithDialog());
+        equal("and shows no message", 1, notices.size());
+        choice[0] = prose;
+        equal("importing a file with nothing usable", 0, dv.importWithDialog());
+        equal("tells the user", "Nothing new was added. 2 were not found on this computer.", notices.get(1));
+        choice[0] = xDir.resolve("no-such-file.txt");
+        equal("a file that cannot be read", 0, dv.importWithDialog());
+        equal("gets a plain message", "That file could not be read as a shelf.", notices.get(2));
+        choice[0] = xDir.resolve("a-folder-not-a-file");
+        Files.createDirectories(choice[0]);
+        equal("a folder is not a shelf either", 0, dv.importWithDialog());
+        equal("same message", "That file could not be read as a shelf.", notices.get(3));
+        choice[0] = dir.resolve("xfer-dialog-out").resolve("saved.txt").resolve("cannot-be-a-folder").resolve("x.txt");
+        equal("an export that cannot be written", 0, dv.exportWithDialog());
+        check("says it could not save", notices.get(4).startsWith("Could not save the file"));
+        equal("the shelf was not harmed", 2, dv.items().size());
+
+        // the menu entries
+        List<String> dvMenu = menuLabels(dv.buildTidyMenu());
+        check("the menu has Export and Import", dvMenu.contains("Export shelf...") && dvMenu.contains("Import shelf..."));
+        choice[0] = chosenOut;
+        int noticesBefore = notices.size();
+        clickMenuItem(dv.buildTidyMenu(), "Import shelf...");
+        equal("clicking Import in the menu imports", noticesBefore + 1, notices.size());
+        equal("everything in it was already there", "Nothing new was added. 2 were already on the shelf.", notices.get(noticesBefore));
 
         // extra menu entries go at the end
         ov.setMenuExtras(menu -> menu.add(new javax.swing.JMenuItem("Extra")));
