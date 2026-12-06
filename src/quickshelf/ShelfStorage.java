@@ -20,6 +20,8 @@ import java.util.List;
 public final class ShelfStorage {
     static final String HEADER = "# Quick Shelf - one path per line, [pinned] in front for pinned items";
     static final String PINNED_MARKER = "[pinned]";
+    /** Far more than any real shelf; stops a huge file from being read into memory by mistake. */
+    static final long MAX_IMPORT_BYTES = 5L * 1024 * 1024;
 
     /** One saved line: a path, whether it is pinned, and the display name the user gave it (or ""). */
     public static final class Entry {
@@ -100,6 +102,22 @@ public final class ShelfStorage {
         } catch (IOException e) {
             return new ArrayList<>();
         }
+        return parse(lines);
+    }
+
+    /**
+     * Reads a shelf file somebody chose (an export), without touching it: unlike
+     * {@link #loadEntries()} a file that is not text is not renamed, the problem is reported.
+     * Throws if the file is missing, unreadable, not text, or larger than {@code MAX_IMPORT_BYTES}.
+     */
+    public static List<Entry> readFile(Path file) throws IOException {
+        if (Files.size(file) > MAX_IMPORT_BYTES) {
+            throw new IOException("the file is too large to be a shelf");
+        }
+        return parse(Files.readAllLines(file, StandardCharsets.UTF_8));
+    }
+
+    private static List<Entry> parse(List<String> lines) {
         List<Entry> entries = new ArrayList<>();
         for (String line : lines) {
             String text = line.strip();

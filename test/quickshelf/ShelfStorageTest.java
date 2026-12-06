@@ -112,6 +112,48 @@ public class ShelfStorageTest {
         equal("default file name", "shelf.txt", def.getFileName().toString());
         equal("default folder name", "QuickShelf", def.getParent().getFileName().toString());
 
+        // ---- readFile: reading somebody's exported file without touching it ----
+        Path outside = Files.createDirectories(dir.resolve("outside"));
+        Path exported = outside.resolve("backup.txt");
+        new ShelfStorage(exported).saveEntries(List.of(
+                new ShelfStorage.Entry(a, true, "Alpha"), new ShelfStorage.Entry(b, false)));
+        List<ShelfStorage.Entry> read = ShelfStorage.readFile(exported);
+        equal("readFile gives the same entries as loading", new ShelfStorage(exported).loadEntries(), read);
+        equal("with the pin and name", List.of(new ShelfStorage.Entry(a, true, "Alpha"), new ShelfStorage.Entry(b, false)), read);
+
+        byte[] notText = {(byte) 0xC3, (byte) 0x28, (byte) 0xFF, (byte) 0xFE, (byte) 0x80};
+        Path binary = outside.resolve("binary.dat");
+        Files.write(binary, notText);
+        boolean refused = false;
+        try {
+            ShelfStorage.readFile(binary);
+        } catch (IOException e) {
+            refused = true;
+        }
+        check("a file that is not text is refused", refused);
+        check("and left exactly where it was", Files.exists(binary) && !Files.exists(outside.resolve("binary.dat.bad")));
+        equal("with its bytes unchanged", notText.length, Files.readAllBytes(binary).length);
+
+        boolean missingRefused = false;
+        try {
+            ShelfStorage.readFile(outside.resolve("nothing.txt"));
+        } catch (IOException e) {
+            missingRefused = true;
+        }
+        check("a missing file is refused", missingRefused);
+
+        Path big = outside.resolve("big.txt");
+        try (java.io.RandomAccessFile huge = new java.io.RandomAccessFile(big.toFile(), "rw")) {
+            huge.setLength(ShelfStorage.MAX_IMPORT_BYTES + 1);
+        }
+        boolean bigRefused = false;
+        try {
+            ShelfStorage.readFile(big);
+        } catch (IOException e) {
+            bigRefused = true;
+        }
+        check("a file over the size limit is refused unread", bigRefused);
+
         TestRunner.finish();
     }
 }
