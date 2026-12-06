@@ -511,6 +511,14 @@ public class SlidePanel {
         root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "close-panel");
         root.getActionMap().put("close-panel", action(this::close));
+        // Ctrl+1 to Ctrl+9 open the first nine rows, even while typing in the search box.
+        for (int number = 1; number <= ShelfView.NUMBERED_ROWS; number++) {
+            int n = number;
+            String name = "open-number-" + n;
+            root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                    .put(KeyStroke.getKeyStroke(KeyEvent.VK_0 + n, InputEvent.CTRL_DOWN_MASK), name);
+            root.getActionMap().put(name, action(() -> shelf.openNumber(n)));
+        }
     }
 
     private static AbstractAction action(Runnable body) {

@@ -79,6 +79,8 @@ public class ShelfView extends JScrollPane {
      * would otherwise start dozens of programs.
      */
     static final int MAX_OPEN_AT_ONCE = 10;
+    /** Ctrl+1 to Ctrl+9 open the first nine rows; those rows show their number. */
+    static final int NUMBERED_ROWS = 9;
 
     /** How long "this file exists" is trusted before it is checked again in the background. */
     private static final long STATUS_REFRESH_MS = 3000;
@@ -243,6 +245,14 @@ public class ShelfView extends JScrollPane {
 
     void setMenuExtras(Consumer<JPopupMenu> extras) {
         this.menuExtras = extras;
+    }
+
+    /**
+     * Opens the Nth displayed row (1 is the first), the way Ctrl+1 to Ctrl+9 do. Counts the rows
+     * the search shows, which are the rows the user sees numbered.
+     */
+    boolean openNumber(int number) {
+        return number >= 1 && number <= NUMBERED_ROWS && openAt(number - 1);
     }
 
     boolean showInFolderAt(int index) {
@@ -1089,14 +1099,29 @@ public class ShelfView extends JScrollPane {
     private class ItemRenderer extends DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
         private static final int DOT = 8;
+        /** Distance from the right edge to the number, which sits left of the pinned dot. */
+        private static final int NUMBER_RIGHT = 32;
 
         private boolean pinned;
         private boolean selectedRow;
+        /** 1 to 9 for the rows Ctrl+number opens, otherwise 0. */
+        private int number;
 
         /** Paints a small dot at the right edge of pinned rows. */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
+            if (number > 0) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g2.setFont(getFont().deriveFont(getFont().getSize2D() - 2f));
+                g2.setColor(selectedRow ? Color.WHITE : theme.muted);
+                String digit = Integer.toString(number);
+                int x = getWidth() - NUMBER_RIGHT - g2.getFontMetrics().stringWidth(digit);
+                int y = (getHeight() + g2.getFontMetrics().getAscent() - g2.getFontMetrics().getDescent()) / 2;
+                g2.drawString(digit, x, y);
+                g2.dispose();
+            }
             if (pinned) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -1113,10 +1138,12 @@ public class ShelfView extends JScrollPane {
             ShelfItem item = (ShelfItem) value;
             pinned = item.isPinned();
             selectedRow = isSelected;
+            number = index < NUMBERED_ROWS ? index + 1 : 0;
             setText(item.getDisplayName());
             setIcon(icons.get(item.getPath()));
             setIconTextGap(10);
-            setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+            // Room on the right so a long name stops before the number.
+            setBorder(BorderFactory.createEmptyBorder(4, 8, 4, number > 0 ? NUMBER_RIGHT + 12 : 8));
             setOpaque(true);
             setBackground(isSelected ? theme.selected : theme.panelBackground);
             if (isSelected) {

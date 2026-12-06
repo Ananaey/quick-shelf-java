@@ -340,6 +340,18 @@ public class SlidePanelSmokeTest {
             press(box, enter, none);
             equal("Enter in the search box opens one file", 1, launched.size());
             equal("and it is the match", "two.txt", launched.get(0).getName());
+            press(box, java.awt.event.KeyEvent.VK_3, java.awt.event.InputEvent.CTRL_DOWN_MASK);
+            equal("Ctrl+3 in the search box opens nothing when only one row matches", 1, launched.size());
+            onEdt(() -> {
+                keys.search().setText("");
+                return null;
+            });
+            press(box, java.awt.event.KeyEvent.VK_3, java.awt.event.InputEvent.CTRL_DOWN_MASK);
+            equal("Ctrl+3 opens the third row, even from the search box", 2, launched.size());
+            equal("and it is the third one", "three.txt", launched.get(1).getName());
+            press(list, java.awt.event.KeyEvent.VK_1, java.awt.event.InputEvent.CTRL_DOWN_MASK);
+            equal("Ctrl+1 works from the list too", "one.txt", launched.get(2).getName());
+            launched.subList(1, launched.size()).clear(); // back to just the first opening, for the steps below
             onEdt(() -> {
                 keys.search().setText("zzz");
                 return null;

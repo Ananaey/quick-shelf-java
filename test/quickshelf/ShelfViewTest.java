@@ -1032,6 +1032,35 @@ public class ShelfViewTest {
         ov.showInFolderAt(0);
         equal("showing in the folder is not opening", 3, told[0]);
 
+        // Ctrl+1 to Ctrl+9
+        ShelfView nv = new ShelfView(dir.resolve("number-store").resolve("shelf.txt"));
+        List<File> twelveFiles = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            twelveFiles.add(Files.createFile(dir.resolve("n" + i + ".txt")).toFile());
+        }
+        nv.addFiles(twelveFiles);
+        List<File> numbered = new ArrayList<>();
+        nv.setOpener(new PathOpener(numbered::add));
+        check("1 opens the first row", nv.openNumber(1));
+        check("9 opens the ninth", nv.openNumber(9));
+        equal("those were rows one and nine", List.of("n1.txt", "n9.txt"),
+                List.of(numbered.get(0).getName(), numbered.get(1).getName()));
+        check("10 is not a shortcut", !nv.openNumber(10));
+        check("0 is not", !nv.openNumber(0));
+        check("negative numbers are not", !nv.openNumber(-3));
+        equal("nothing else was opened", 2, numbered.size());
+        nv.selectRows(4);
+        nv.openNumber(2);
+        equal("the selection does not matter", "n2.txt", numbered.get(2).getName());
+        nv.setQuery("n1");
+        check("with a search the numbers count the matches", nv.openNumber(2));
+        equal("so 2 is the second match (n10)", "n10.txt", numbered.get(3).getName());
+        check("and there is no ninth match", !nv.openNumber(9));
+        nv.setQuery("");
+        Files.delete(twelveFiles.get(2).toPath());
+        check("a missing file does not open", !nv.openNumber(3));
+        equal("and the shortcut count stays nine", 9, ShelfView.NUMBERED_ROWS);
+
         // extra menu entries go at the end
         ov.setMenuExtras(menu -> menu.add(new javax.swing.JMenuItem("Extra")));
         List<String> withExtra = menuLabels(ov.buildTidyMenu());
