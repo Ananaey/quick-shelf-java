@@ -21,6 +21,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -91,6 +92,7 @@ public class ShelfView extends JScrollPane {
     /** True for a path that is known not to exist. Unknown counts as "exists" until checked. */
     private transient AsyncCache<Path, Boolean> missing;
     private transient AsyncCache<Path, Icon> icons;
+    private transient AsyncCache<Path, FileDetails> details;
     private transient UnaryOperator<String> namePrompt = this::askNameWithDialog;
     /** Where Paste reads from. Only read when the user pastes, never just to show a menu. */
     private transient Supplier<Transferable> clipboardSource = ShelfView::readSystemClipboard;
@@ -128,6 +130,9 @@ public class ShelfView extends JScrollPane {
         // seconds to answer). Until the answer arrives a row looks normal with a blank icon.
         this.missing = new AsyncCache<>(path -> !Files.exists(path), Boolean.FALSE,
                 System::currentTimeMillis, STATUS_REFRESH_MS, this::repaintSoon);
+        // Size and date for the tooltip. Nothing to repaint: the tooltip asks when it is shown.
+        this.details = new AsyncCache<>(FileDetails::read, FileDetails.UNKNOWN,
+                System::currentTimeMillis, STATUS_REFRESH_MS, () -> { });
         // Icons use ONE background thread: asking the Windows shell for icons from several threads
         // at once made the JDK's graphics clean-up thread print "Exception while removing
         // reference". The status checks do not touch the shell, so they can run side by side.
@@ -589,6 +594,12 @@ public class ShelfView extends JScrollPane {
         this.icons = iconLookup;
     }
 
+    /** Swaps the size-and-date lookup, so a test can make it slow too. */
+    void setDetailsLookup(AsyncCache<Path, FileDetails> detailsLookup) {
+        this.details.close();
+        this.details = detailsLookup;
+    }
+
     void setClipboard(Consumer<String> clipboard) {
         this.clipboard = clipboard;
     }
@@ -1035,6 +1046,7 @@ public class ShelfView extends JScrollPane {
         for (ShelfItem item : items) {
             missing.get(item.getPath());
             icons.get(item.getPath());
+            details.get(item.getPath());
         }
     }
 
@@ -1043,8 +1055,23 @@ public class ShelfView extends JScrollPane {
     }
 
     /** The tooltip for a row. Uses what is already known, so it never waits for the disk. */
+    /** The path, and under it what the file is, how big and when it changed, once that is known. */
     private String tooltipFor(ShelfItem item) {
-        return missing.get(item.getPath()) ? item.getPath() + "  (not found)" : item.getPath().toString();
+        Path path = item.getPath();
+        if (missing.get(path)) {
+            return path + "  (not found)";
+        }
+        FileDetails known = details.get(path);
+        if (known.equals(FileDetails.UNKNOWN)) {
+            return path.toString();
+        }
+        // Two lines need HTML, so the text has to be escaped: "&" is common in file names.
+        return "<html>" + escapeHtml(path.toString()) + "<br>"
+                + escapeHtml(known.describe(path, ZoneId.systemDefault())) + "</html>";
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     /** An icon-sized space, shown until the real icon has been fetched. */

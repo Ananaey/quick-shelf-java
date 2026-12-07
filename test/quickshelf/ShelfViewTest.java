@@ -412,10 +412,16 @@ public class ShelfViewTest {
             return null;
         }, new javax.swing.ImageIcon(), System::currentTimeMillis, 0, () -> { });
         slowView.setLookups(stuckStatus, stuckIcons);
+        java.util.concurrent.atomic.AtomicInteger detailLookups = new java.util.concurrent.atomic.AtomicInteger();
+        slowView.setDetailsLookup(new AsyncCache<>(path -> {
+            detailLookups.incrementAndGet();
+            gate.await();
+            return FileDetails.read(path);
+        }, FileDetails.UNKNOWN, System::currentTimeMillis, 3000, () -> { }));
         slowView.addFiles(List.of(slowFile));
 
         check("adding a file starts the lookups at once, without any painting",
-                waitFor(() -> statusLookups.get() == 1 && iconLookups.get() == 1, 5000));
+                waitFor(() -> statusLookups.get() == 1 && iconLookups.get() == 1 && detailLookups.get() == 1, 5000));
         String plainPath = slowFile.toPath().toAbsolutePath().normalize().toString();
         long t0 = System.nanoTime();
         String whileStuck = slowView.tooltipAt(0);
@@ -1177,6 +1183,28 @@ public class ShelfViewTest {
         clickMenuItem(dv.buildTidyMenu(), "Import shelf...");
         equal("clicking Import in the menu imports", noticesBefore + 1, notices.size());
         equal("everything in it was already there", "Nothing new was added. 2 were already on the shelf.", notices.get(noticesBefore));
+
+        // ---- the tooltip: path, then what it is, how big and when it changed ----
+        Path tipDir = Files.createDirectories(dir.resolve("tips"));
+        Path tipFile = Files.write(tipDir.resolve("R&D plan.txt"), new byte[1536]);
+        Path tipFolder = Files.createDirectory(tipDir.resolve("stuff"));
+        ShelfView tv = new ShelfView(dir.resolve("tips-store").resolve("shelf.txt"));
+        tv.addFiles(Arrays.asList(tipFile.toFile(), tipFolder.toFile()));
+        check("the details arrive", waitFor(() -> tv.tooltipAt(0).startsWith("<html>"), 5000));
+        String tip = tv.tooltipAt(0);
+        check("the path comes first, with & escaped", tip.startsWith("<html>")
+                && tip.contains("R&amp;D plan.txt<br>") && !tip.contains("R&D"));
+        check("then the kind and size", tip.contains("<br>TXT file, 1.5 KB, changed "));
+        check("and it is closed", tip.endsWith("</html>"));
+        check("a folder says so", waitFor(() -> tv.tooltipAt(1).contains("<br>Folder, changed "), 5000));
+        check("with no size", !tv.tooltipAt(1).contains("bytes") && !tv.tooltipAt(1).contains("KB"));
+        Files.write(tipFile, new byte[5000]);
+        check("a changed size shows within a few seconds",
+                waitFor(() -> tv.tooltipAt(0).contains("4.9 KB"), 10000));
+        Files.delete(tipFile);
+        check("a deleted file goes back to the plain (not found) line",
+                waitFor(() -> tv.tooltipAt(0).endsWith("(not found)"), 10000));
+        check("with no old size or date left on it", !tv.tooltipAt(0).contains("changed"));
 
         // extra menu entries go at the end
         ov.setMenuExtras(menu -> menu.add(new javax.swing.JMenuItem("Extra")));
