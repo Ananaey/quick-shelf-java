@@ -31,6 +31,7 @@ Java is already bundled, so you do not need to install anything. The app is not 
 - **Reorder:** drag an item (or a whole selection) up or down inside the shelf and let go where the line shows. Or press **Alt+Up** / **Alt+Down** to move the selected items one row. Pinned items stay on top: an unpinned item dropped among the pinned ones stops just below them, and the other way round. Reordering is switched off while a search is active. A drag can be undone with Ctrl+Z.
 - **Pin:** pinned items stay at the top of the shelf, marked with a blue dot. Move up and Move down work inside the pinned group and inside the rest, so a pinned item never drifts down.
 - **Search:** type in the box at the top. The box is ready to type in as soon as the shelf opens.
+- **Details on hover:** rest the mouse on an item to see its full path and, below it, what it is, its size and when it last changed. Folders show no size, because adding up everything inside can take minutes. These are looked up in the background, so they never make the shelf wait.
 - **Number shortcuts:** the first nine rows show a small number. **Ctrl+1** to **Ctrl+9** open that row from anywhere in the shelf, even while you are typing in the search box, so a search like "bud" then Ctrl+1 is quick. The numbers follow what is on screen: while a search is active they count the matches.
 - **Keyboard only:** type to search, press **Enter** to open the first match, **Down** to move into the list (then Enter opens, Delete removes), **Ctrl+F** to get back to the search box, and **Escape** to clear the search and then close the shelf.
 - **Theme:** the half-filled circle switches light and dark, and the app remembers your choice. Until you pick one it follows your Windows setting.
@@ -102,4 +103,5 @@ git push origin v0.2.0
 - [x] Day 23: optional "Close after opening", remembered between runs
 - [x] Day 24: Ctrl+1 to Ctrl+9 open the first nine rows, which show their numbers
 - [x] Day 25: export the shelf to a file and import it back (backup, or moving to a new PC)
+- [x] Day 26: the tooltip shows type, size and date changed
 - [ ] Later: named groups, a real installer (needs WiX), code signing
