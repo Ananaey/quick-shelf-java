@@ -48,6 +48,32 @@ public class ShelfViewTest {
         throw new IllegalStateException("no menu entry called " + text);
     }
 
+    /** Paints the list off screen and looks for any pixel that differs from the corner. */
+    private static boolean paintsSomething(ShelfView view) {
+        java.awt.image.BufferedImage picture = render(view, 300, 200);
+        int background = picture.getRGB(0, 0);
+        for (int y = 0; y < picture.getHeight(); y++) {
+            for (int x = 0; x < picture.getWidth(); x++) {
+                if (picture.getRGB(x, y) != background) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static java.awt.image.BufferedImage render(ShelfView view, int width, int height) {
+        view.setSize(width, height);
+        view.doLayout();
+        view.getViewport().doLayout();
+        java.awt.image.BufferedImage picture =
+                new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = picture.createGraphics();
+        view.keyTarget().paint(g);
+        g.dispose();
+        return picture;
+    }
+
     private static List<String> names(ShelfView view) {
         return names(view.items());
     }
@@ -308,13 +334,13 @@ public class ShelfViewTest {
         File tA = Files.createFile(tidyDir.resolve("a.txt")).toFile();
         ShelfView tidy2 = new ShelfView(tidyStore);
 
-        equal("a menu on an empty shelf can only paste", List.of("Paste from clipboard",
+        equal("a menu on an empty shelf can only add, paste and import", List.of("Add files or folders...", "Paste from clipboard",
                 "Sort A-Z (off)", "Folders first (off)", "No missing items (off)", "Undo (off)", "Export shelf... (off)", "Import shelf..."),
                 menuLabels(tidy2.buildTidyMenu()));
         tidy2.addFiles(Arrays.asList(t10, tFolder, t2, tA));
         equal("added in this order", List.of("file10.txt", "zdir", "file2.txt", "a.txt"), names(tidy2));
         equal("the menu offers sorting once there is something to sort",
-                List.of("Paste from clipboard", "Sort A-Z", "Folders first", "No missing items (off)", "Undo (off)", "Export shelf...", "Import shelf..."),
+                List.of("Add files or folders...", "Paste from clipboard", "Sort A-Z", "Folders first", "No missing items (off)", "Undo (off)", "Export shelf...", "Import shelf..."),
                 menuLabels(tidy2.buildTidyMenu()));
 
         check("sort A-Z changes the order", tidy2.sortByName());
@@ -384,7 +410,7 @@ public class ShelfViewTest {
         check("sorting is off while searching", !tidy2.sortByName() && !tidy2.sortFoldersFirst());
         equal("so is removing missing items", 0, tidy2.removeMissing());
         equal("the menu says so (paste still works while searching)",
-                List.of("Paste from clipboard", "Sort A-Z (off)", "Folders first (off)", "Remove 3 missing items (off)", "Undo (off)", "Export shelf...", "Import shelf..."),
+                List.of("Add files or folders...", "Paste from clipboard", "Sort A-Z (off)", "Folders first (off)", "Remove 3 missing items (off)", "Undo (off)", "Export shelf...", "Import shelf..."),
                 menuLabels(tidy2.buildTidyMenu()));
         tidy2.setQuery("");
 
@@ -1205,6 +1231,56 @@ public class ShelfViewTest {
         check("a deleted file goes back to the plain (not found) line",
                 waitFor(() -> tv.tooltipAt(0).endsWith("(not found)"), 10000));
         check("with no old size or date left on it", !tv.tooltipAt(0).contains("changed"));
+
+        // ---- an empty list says what to do ----
+        ShelfView ev = new ShelfView(dir.resolve("empty-store").resolve("shelf.txt"));
+        equal("an empty shelf explains itself", "Nothing here yet.", ev.emptyMessage().get(0));
+        check("and mentions the ways in", String.join(" ", ev.emptyMessage()).contains("Ctrl+V")
+                && String.join(" ", ev.emptyMessage()).contains("menu"));
+        check("something is really painted", paintsSomething(ev));
+
+        // ---- a long name must not push the right edge of the rows out of sight ----
+        Path wideDir = Files.createDirectories(dir.resolve("wide"));
+        File longName = Files.createFile(wideDir.resolve("a very long file name that will never fit in a narrow shelf.pdf")).toFile();
+        ShelfView wide = new ShelfView(dir.resolve("wide-store").resolve("shelf.txt"));
+        wide.addFiles(List.of(longName));
+        wide.togglePinAt(0);
+        wide.clearSelectionForTest();
+        java.awt.image.BufferedImage narrow = render(wide, 240, 100);
+        equal("the list is exactly as wide as the shelf", 240, wide.keyTarget().getWidth());
+        int rowMiddle = 17;
+        equal("so the pin dot is inside it", Theme.DARK.selected.getRGB(), narrow.getRGB(240 - 14, rowMiddle));
+        boolean numberDrawn = false;
+        for (int x = 240 - 40; x < 240 - 30; x++) {
+            for (int y = 8; y < 28; y++) {
+                numberDrawn |= narrow.getRGB(x, y) != Theme.DARK.panelBackground.getRGB();
+            }
+        }
+        check("and so is the row number", numberDrawn);
+        render(wide, 500, 100);
+        equal("it follows the shelf when that is made wider", 500, wide.keyTarget().getWidth());
+
+        // ---- Add files or folders... ----
+        Path addDir = Files.createDirectories(dir.resolve("add"));
+        File addOne = Files.createFile(addDir.resolve("picked.txt")).toFile();
+        File addFolder = Files.createDirectory(addDir.resolve("picked-folder")).toFile();
+        List<File> picks = new ArrayList<>();
+        ev.setFilePicker(() -> new ArrayList<>(picks));
+        equal("cancelling the chooser adds nothing", 0, ev.addWithDialog());
+        picks.add(addOne);
+        picks.add(addFolder);
+        clickMenuItem(ev.buildTidyMenu(), "Add files or folders...");
+        equal("the menu entry adds a file and a folder", List.of("picked.txt", "picked-folder"), names(ev));
+        equal("choosing them again adds nothing", 0, ev.addWithDialog());
+        equal("saved", 2, new ShelfView(dir.resolve("empty-store").resolve("shelf.txt")).items().size());
+
+        equal("with rows there is no message", List.of(), ev.emptyMessage());
+        ev.setQuery("zz-no-such-thing");
+        equal("a search with no matches says so", "No matches.", ev.emptyMessage().get(0));
+        check("and how to get back", ev.emptyMessage().get(1).contains("Escape"));
+        ev.setQuery("picked");
+        equal("a search with matches says nothing", List.of(), ev.emptyMessage());
+        ev.setQuery("");
 
         // extra menu entries go at the end
         ov.setMenuExtras(menu -> menu.add(new javax.swing.JMenuItem("Extra")));

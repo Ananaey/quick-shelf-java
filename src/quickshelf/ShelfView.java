@@ -66,6 +66,21 @@ public class ShelfView extends JScrollPane {
         private static final long serialVersionUID = 1L;
 
         @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            paintEmptyMessage(g);
+        }
+
+        /**
+         * Always exactly as wide as the shelf. Otherwise one long name widens every row, and the
+         * numbers and pin dots at the right edge end up out of sight. Long names get "..." instead.
+         */
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
         public String getToolTipText(MouseEvent event) {
             int index = rowAt(event);
             if (index < 0) {
@@ -102,6 +117,7 @@ public class ShelfView extends JScrollPane {
     /** Lets whoever shows the shelf add its own entries to the end of the tidy-up menu. */
     private transient Consumer<JPopupMenu> menuExtras = menu -> { };
     private transient Consumer<String> clipboard = ShelfView::copyToSystemClipboard;
+    private transient Supplier<List<File>> filePicker = this::askForFilesToAdd;
     private transient Supplier<Path> exportTarget = () -> askForFile(true);
     private transient Supplier<Path> importSource = () -> askForFile(false);
     private transient Consumer<String> notice = this::showNotice;
@@ -356,6 +372,58 @@ public class ShelfView extends JScrollPane {
                 "Name for this item (leave empty to use the file name):", "Rename",
                 JOptionPane.PLAIN_MESSAGE, null, null, current);
         return answer == null ? null : answer.toString();
+    }
+
+    // ---- an empty list ----------------------------------------------------------------
+
+    /** What the list says when it has no rows, one entry per line. Empty when there are rows. */
+    List<String> emptyMessage() {
+        if (!shown.isEmpty()) {
+            return List.of();
+        }
+        if (model.isEmpty()) {
+            return List.of("Nothing here yet.", "Drag files in, press Ctrl+V,", "or use the \u22ee menu to add some.");
+        }
+        return List.of("No matches.", "Press Escape to clear the search.");
+    }
+
+    private void paintEmptyMessage(Graphics g) {
+        List<String> lines = emptyMessage();
+        if (lines.isEmpty()) {
+            return;
+        }
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g2.setFont(list.getFont().deriveFont(java.awt.Font.PLAIN));
+        g2.setColor(theme.muted);
+        java.awt.FontMetrics metrics = g2.getFontMetrics();
+        int y = 32 + metrics.getAscent();
+        for (String line : lines) {
+            g2.drawString(line, Math.max(8, (list.getWidth() - metrics.stringWidth(line)) / 2), y);
+            y += metrics.getHeight() + 2;
+        }
+        g2.dispose();
+    }
+
+    // ---- adding with a file chooser ---------------------------------------------------
+
+    /** Replaces the file chooser for Add, so a test needs no dialog. An empty list means "cancelled". */
+    void setFilePicker(Supplier<List<File>> picker) {
+        this.filePicker = picker;
+    }
+
+    /** Asks for files or folders and adds them. Returns how many were new. */
+    int addWithDialog() {
+        return addFiles(filePicker.get());
+    }
+
+    private List<File> askForFilesToAdd() {
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setDialogTitle("Add to the shelf");
+        chooser.setFileSelectionMode(javax.swing.JFileChooser.FILES_AND_DIRECTORIES);
+        chooser.setMultiSelectionEnabled(true);
+        int answer = chooser.showDialog(SwingUtilities.getWindowAncestor(list), "Add");
+        return answer == javax.swing.JFileChooser.APPROVE_OPTION ? List.of(chooser.getSelectedFiles()) : List.of();
     }
 
     // ---- export and import ------------------------------------------------------------
@@ -991,6 +1059,7 @@ public class ShelfView extends JScrollPane {
     /** The menu with sorting, clean-up and undo. */
     JPopupMenu buildTidyMenu() {
         JPopupMenu menu = new JPopupMenu();
+        menu.add(menuItem("Add files or folders...", true, this::addWithDialog));
         menu.add(menuItem("Paste from clipboard", true, this::pasteFromClipboard));
         menu.addSeparator();
         boolean canSort = !isSearching() && model.size() > 1;
