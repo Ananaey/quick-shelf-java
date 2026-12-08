@@ -16,7 +16,7 @@ Java is already bundled, so you do not need to install anything. The app is not 
 
 ## Use
 
-- **Add:** drag files or folders from Explorer onto the open shelf.
+- **Add:** drag files or folders from Explorer onto the open shelf, or choose **Add files or folders...** in the ⋮ menu to pick them in a window. An empty shelf, or a search with no matches, says what to do instead of showing a blank space.
 - **Paste:** copy files in Explorer (Ctrl+C), then click the shelf list and press **Ctrl+V** (or use **Paste from clipboard** in the menu). Text with one path per line works too, including Windows' "Copy as path". Paths that do not exist, and relative paths, are skipped. The clipboard is only read when you paste.
 - **Open:** double-click an item, or select it and press Enter.
 - **Back up and move:** **Export shelf...** in the ⋮ menu saves the whole shelf (with pins and names) to a text file you choose, and **Import shelf...** adds the items from such a file, on this computer or a new one. Import only adds: items already on the shelf keep what they have, files that do not exist on this computer are skipped (and counted in the message), and the whole import can be undone. The file you pick is only read, never changed.
@@ -37,6 +37,7 @@ Java is already bundled, so you do not need to install anything. The app is not 
 - **Theme:** the half-filled circle switches light and dark, and the app remembers your choice. Until you pick one it follows your Windows setting.
 - **Tray icon:** left-click shows or hides the shelf. Right-click for **Start with Windows** and **Quit**.
 - **Never freezes on a dead drive:** whether a file still exists, and its icon, are looked up on background threads. A file on a network share that is switched off no longer freezes the shelf: its row looks normal until the answer arrives, then shows as "(not found)". A file that disappears is noticed within a few seconds.
+- **Long names** are shortened with "..." to fit the shelf; hover to see the full path.
 - **Resize:** drag the left edge of the open shelf to make it wider or narrower (240 to 640 px, and never more than half the screen). It remembers the width. On a narrower screen it shrinks to fit and goes back to your width on a bigger one.
 - **Fits your screen:** the shelf shrinks on short screens so it is never cut off, and it re-checks the screen every couple of seconds and every time it opens, so docking a laptop, changing resolution or scaling, or moving the taskbar does not leave it off-screen.
 - **One copy at a time:** starting Quick Shelf again (for example from the Start menu while it is already in the tray) does not open a second one. The copy that is already running slides the shelf open and the new one exits. It uses a port on this computer only (47831), and if another program owns that port Quick Shelf still runs.
@@ -104,4 +105,5 @@ git push origin v0.2.0
 - [x] Day 24: Ctrl+1 to Ctrl+9 open the first nine rows, which show their numbers
 - [x] Day 25: export the shelf to a file and import it back (backup, or moving to a new PC)
 - [x] Day 26: the tooltip shows type, size and date changed
+- [x] Day 27: "Add files or folders..." in the menu, and helpful text when the list is empty
 - [ ] Later: named groups, a real installer (needs WiX), code signing
