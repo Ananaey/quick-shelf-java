@@ -18,7 +18,7 @@ Java is already bundled, so you do not need to install anything. The app is not 
 
 - **Add:** drag files or folders from Explorer onto the open shelf, or choose **Add files or folders...** in the ⋮ menu to pick them in a window. An empty shelf, or a search with no matches, says what to do instead of showing a blank space.
 - **Paste:** copy files in Explorer (Ctrl+C), then click the shelf list and press **Ctrl+V** (or use **Paste from clipboard** in the menu). Text with one path per line works too, including Windows' "Copy as path". Paths that do not exist, and relative paths, are skipped. The clipboard is only read when you paste.
-- **Open:** double-click an item, or select it and press Enter.
+- **Open:** double-click an item, or select it and press Enter. Press **Ctrl+Enter** to show the selected items in their folders instead (one window per folder, up to 10); the shelf stays open. The right-click menu has the same **Show in folder**, also for several items.
 - **Back up and move:** **Export shelf...** in the ⋮ menu saves the whole shelf (with pins and names) to a text file you choose, and **Import shelf...** adds the items from such a file, on this computer or a new one. Import only adds: items already on the shelf keep what they have, files that do not exist on this computer are skipped (and counted in the message), and the whole import can be undone. The file you pick is only read, never changed.
 - **Get out of the way:** tick **Close after opening** in the ⋮ menu and the shelf slides shut once you open something, with the search cleared for next time. It stays open if nothing could be opened (a missing file) and when you only use **Show in folder**. Off unless you turn it on, and remembered.
 - **Rename:** select an item and press **F2** (or right-click, **Rename...**) to give it a short display name of your own, such as "Budget" for `Q3_final_v7.xlsx`. Only the name on the shelf changes: the file itself is never renamed. Leave the box empty to go back to the file name. Search finds an item by either name, and sorting follows the name you see.
@@ -108,4 +108,5 @@ git push origin v0.2.0
 - [x] Day 26: the tooltip shows type, size and date changed
 - [x] Day 27: "Add files or folders..." in the menu, and helpful text when the list is empty
 - [x] Day 28: a live status line (item count, not found), tidier header buttons, and the tidy-up menu no longer asks the disk about every file
+- [x] Day 29: Ctrl+Enter shows the selected items in their folders (also for several at once)
 - [ ] Later: named groups, a real installer (needs WiX), code signing
