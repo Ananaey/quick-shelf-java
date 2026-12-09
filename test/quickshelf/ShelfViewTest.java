@@ -1068,6 +1068,57 @@ public class ShelfViewTest {
         ov.showInFolderAt(0);
         equal("showing in the folder is not opening", 3, told[0]);
 
+        // Ctrl+Enter: show the selected items in their folders
+        ShelfView fv = new ShelfView(dir.resolve("folder-store").resolve("shelf.txt"));
+        Path fvSub = Files.createDirectory(dir.resolve("fv-sub"));
+        File fvA = Files.createFile(dir.resolve("fv-a.txt")).toFile();
+        File fvB = Files.createFile(dir.resolve("fv-b.txt")).toFile();
+        File fvC = Files.createFile(fvSub.resolve("fv-c.txt")).toFile();
+        fv.addFiles(Arrays.asList(fvA, fvB, fvC));
+        List<File> fvOpened = new ArrayList<>();
+        fv.setOpener(new PathOpener(fvOpened::add));
+        int[] fvTold = {0};
+        fv.setOnOpened(() -> fvTold[0]++);
+        fv.clearSelectionForTest();
+        equal("nothing selected shows nothing", 0, fv.showSelectedInFolder());
+        fv.selectRows(0);
+        equal("one item shows one folder", 1, fv.showSelectedInFolder());
+        equal("and it is the folder holding the item", dir.toFile(), fvOpened.get(0));
+        fvOpened.clear();
+        fv.selectRows(0, 1);
+        equal("two items in one folder open it once", 1, fv.showSelectedInFolder());
+        equal("that one window is the shared folder", List.of(dir.toFile()), fvOpened);
+        fvOpened.clear();
+        fv.selectRows(0, 1, 2);
+        equal("items in two folders open two windows", 2, fv.showSelectedInFolder());
+        equal("one for each folder, in shelf order", List.of(dir.toFile(), fvSub.toFile()), fvOpened);
+        equal("showing folders never counts as opening", 0, fvTold[0]);
+        check("Ctrl+Enter is bound", fv.boundAction(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.CTRL_DOWN_MASK) != null);
+        check("and is not the plain Enter action",
+                fv.boundAction(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.CTRL_DOWN_MASK) != fv.boundAction(java.awt.event.KeyEvent.VK_ENTER, 0));
+        fvOpened.clear();
+        fv.boundAction(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.CTRL_DOWN_MASK).actionPerformed(null);
+        equal("the key does the same thing", 2, fvOpened.size());
+        List<String> fvMenu = menuLabels(fv.buildItemMenu(0));
+        check("the selection menu offers Show in folder", fvMenu.contains("Show in folder"));
+        fvOpened.clear();
+        clickMenuItem(fv.buildItemMenu(0), "Show in folder");
+        equal("and it works", 2, fvOpened.size());
+
+        // more than ten folders open nothing
+        ShelfView manyFolders = new ShelfView(dir.resolve("many-folders-store").resolve("shelf.txt"));
+        List<File> manyFiles = new ArrayList<>();
+        for (int i = 0; i < 11; i++) {
+            Path mfFolder = Files.createDirectory(dir.resolve("mf" + i));
+            manyFiles.add(Files.createFile(mfFolder.resolve("x.txt")).toFile());
+        }
+        manyFolders.addFiles(manyFiles);
+        List<File> manyOpened = new ArrayList<>();
+        manyFolders.setOpener(new PathOpener(manyOpened::add));
+        manyFolders.selectRows(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+        equal("eleven folders is too many", 0, manyFolders.showSelectedInFolder());
+        check("so none opened", manyOpened.isEmpty());
+
         // Ctrl+1 to Ctrl+9
         ShelfView nv = new ShelfView(dir.resolve("number-store").resolve("shelf.txt"));
         List<File> twelveFiles = new ArrayList<>();

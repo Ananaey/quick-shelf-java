@@ -199,6 +199,7 @@ public class ShelfView extends JScrollPane {
             }
         });
         bindKey(KeyEvent.VK_ENTER, "open", this::openSelected);
+        bindKey(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK, "show-in-folder", this::showSelectedInFolder);
         bindKey(KeyEvent.VK_DELETE, "remove", this::removeSelected);
         bindKey(KeyEvent.VK_F2, "rename", this::renameSelected);
         bindKey(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK, "copy", this::copySelected);
@@ -897,6 +898,33 @@ public class ShelfView extends JScrollPane {
         return opened;
     }
 
+    /**
+     * Opens the folder of every selected item (Ctrl+Enter), one window per distinct folder, and
+     * returns how many folders were opened. More than {@code MAX_OPEN_AT_ONCE} folders opens
+     * nothing, for the same reason as {@link #openSelected}. This is not "opening" an item, so
+     * it never closes the shelf.
+     */
+    int showSelectedInFolder() {
+        java.util.Set<java.nio.file.Path> folders = new java.util.LinkedHashSet<>();
+        java.util.List<java.nio.file.Path> firstInEach = new ArrayList<>();
+        for (ShelfItem item : selectedItems()) {
+            java.nio.file.Path parent = item.getPath().toAbsolutePath().getParent();
+            if (parent != null && folders.add(parent)) {
+                firstInEach.add(item.getPath());
+            }
+        }
+        if (firstInEach.isEmpty() || firstInEach.size() > MAX_OPEN_AT_ONCE) {
+            return 0;
+        }
+        int opened = 0;
+        for (java.nio.file.Path path : firstInEach) {
+            if (opener.openParent(path)) {
+                opened++;
+            }
+        }
+        return opened;
+    }
+
     /** Removes every selected item and keeps a sensible row selected. Returns how many went. */
     int removeSelected() {
         List<ShelfItem> chosen = selectedItems();
@@ -1311,6 +1339,7 @@ public class ShelfView extends JScrollPane {
         menu.add(menuItem(
                 count <= MAX_OPEN_AT_ONCE ? "Open " + count + " items" : "Open (select " + MAX_OPEN_AT_ONCE + " or fewer)",
                 count <= MAX_OPEN_AT_ONCE, this::openSelected));
+        menu.add(menuItem("Show in folder", true, this::showSelectedInFolder));
         menu.add(menuItem("Copy " + count + " items", true, this::copySelected));
         menu.add(menuItem("Copy " + count + " paths", true, this::copyPathsOfSelected));
         menu.addSeparator();
