@@ -114,6 +114,8 @@ public class ShelfView extends JScrollPane {
     private transient PathOpener opener = new PathOpener();
     /** Runs after something was really opened (once, however many items there were). */
     private transient Runnable onOpened = () -> { };
+    /** Runs whenever the items shown, or what is known about them, changed. */
+    private transient Runnable onChanged = () -> { };
     /** Lets whoever shows the shelf add its own entries to the end of the tidy-up menu. */
     private transient Consumer<JPopupMenu> menuExtras = menu -> { };
     private transient Consumer<String> clipboard = ShelfView::copyToSystemClipboard;
@@ -977,8 +979,52 @@ public class ShelfView extends JScrollPane {
         return tidy(ShelfSort.foldersFirst(items()), "Folders first");
     }
 
+    /**
+     * How many items are known to be gone. Uses the answers the background lookups already have,
+     * so building the menu never waits on a dead drive; an item not looked up yet counts as there.
+     */
     int missingCount() {
-        return ShelfSort.missing(items()).size();
+        int count = 0;
+        for (ShelfItem item : Collections.list(model.elements())) {
+            if (missing.get(item.getPath())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // ---- the status line under the title -----------------------------------------------
+
+    /** Runs whenever what the status line says may have changed (on the screen thread). */
+    void setOnChanged(Runnable action) {
+        this.onChanged = action;
+    }
+
+    /**
+     * "Drag files or folders here" on an empty shelf, otherwise how many items there are: "12
+     * items", "3 of 12 items" while a search hides some, with ", 2 not found" when shown items
+     * are known to be gone. Uses what is already known, so it never waits for the disk.
+     */
+    String statusText() {
+        if (model.isEmpty()) {
+            return "Drag files or folders here";
+        }
+        StringBuilder text = new StringBuilder();
+        if (shown.size() == model.size()) {
+            text.append(plural(model.size(), "item"));
+        } else {
+            text.append(shown.size()).append(" of ").append(plural(model.size(), "item"));
+        }
+        int gone = 0;
+        for (int i = 0; i < shown.size(); i++) {
+            if (missing.get(shown.get(i).getPath())) {
+                gone++;
+            }
+        }
+        if (gone > 0) {
+            text.append(", ").append(gone).append(" not found");
+        }
+        return text.toString();
     }
 
     /** Removes every item whose file or folder is gone. Returns how many went (0 while searching). */
@@ -1120,7 +1166,10 @@ public class ShelfView extends JScrollPane {
     }
 
     private void repaintSoon() {
-        SwingUtilities.invokeLater(list::repaint);
+        SwingUtilities.invokeLater(() -> {
+            list.repaint();
+            onChanged.run(); // a file may just have been found missing
+        });
     }
 
     /** The tooltip for a row. Uses what is already known, so it never waits for the disk. */
@@ -1197,6 +1246,7 @@ public class ShelfView extends JScrollPane {
         if (!rows.isEmpty()) {
             list.setSelectedIndices(rows.stream().mapToInt(Integer::intValue).toArray());
         }
+        onChanged.run();
     }
 
     /** Displayed row under the mouse, or -1 if the pointer is on empty space. */

@@ -76,6 +76,7 @@ public class SlidePanelSmokeTest {
             });
             waitForAnimation(p);
 
+            equal("the line under the title counts the items", "1 item", onEdt(p::hintText));
             onEdt(() -> p.shelf().openAt(0));
             check("by default the shelf stays open after opening", onEdt(p::isOpen));
 

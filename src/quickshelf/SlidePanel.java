@@ -119,10 +119,12 @@ public class SlidePanel {
         this.shelf = new ShelfView(storageFile);
         this.search = new SearchField(shelf::setQuery);
         shelf.setOnOpened(this::afterOpening);
+        shelf.setOnChanged(() -> hint.setText(shelf.statusText()));
         shelf.setMenuExtras(this::addOptions);
         this.preferredWidth = settings.panelWidth();
         applyScreen(screenSource.get());
         buildPanel();
+        hint.setText(shelf.statusText());
         buildHandle();
         this.timer = new Timer(FRAME_MS, event -> tick());
         this.screenWatcher = new Timer(SCREEN_CHECK_MS, event -> refreshScreen());
@@ -377,6 +379,11 @@ public class SlidePanel {
         return moreButton;
     }
 
+    /** The line under the title (tests read what it says). */
+    String hintText() {
+        return hint.getText();
+    }
+
     int shownX() {
         return screen.x + screen.width - panelWidth;
     }
@@ -422,6 +429,7 @@ public class SlidePanel {
             setTheme(theme.toggled());
             rememberTheme();
         });
+        themeButton.setMargin(new java.awt.Insets(4, 6, 4, 0)); // the last button ends flush with the search box
         plainIconButton(moreButton, new DotsIcon(), "Sort and tidy up");
         moreButton.addActionListener(event -> shelf.showTidyMenu(moreButton));
 
@@ -491,6 +499,8 @@ public class SlidePanel {
         button.setContentAreaFilled(false);
         button.setFocusPainted(false);
         button.setFocusable(false);
+        // Little padding, so the icons line up with the edges of the search box below them.
+        button.setMargin(new java.awt.Insets(4, 6, 4, 6));
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 

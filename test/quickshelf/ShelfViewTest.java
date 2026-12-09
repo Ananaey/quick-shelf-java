@@ -378,7 +378,8 @@ public class ShelfViewTest {
         // missing items
         Files.delete(t10.toPath());
         Files.delete(tNew.toPath());
-        equal("two files are gone", 2, tidy2.missingCount());
+        // The count comes from the background lookups, never from asking the disk on the spot.
+        check("the shelf notices two files are gone", waitFor(() -> tidy2.missingCount() == 2, 10000));
         check("the menu says how many", menuLabels(tidy2.buildTidyMenu()).contains("Remove 2 missing items"));
         equal("remove takes exactly those", 2, tidy2.removeMissing());
         equal("the rest is kept in order", List.of("a.txt", "zdir", "file2.txt"), names(tidy2));
@@ -391,7 +392,8 @@ public class ShelfViewTest {
         check("the menu says there is nothing missing", menuLabels(tidy2.buildTidyMenu()).contains("No missing items (off)"));
 
         Files.delete(t2.toPath());
-        check("a single missing item is not plural", menuLabels(tidy2.buildTidyMenu()).contains("Remove 1 missing item"));
+        check("a single missing item is not plural",
+                waitFor(() -> menuLabels(tidy2.buildTidyMenu()).contains("Remove 1 missing item"), 10000));
 
         // clicking the menu entries runs the actions
         tidy2.undo(); // brings back file2, file10 and new, which are all missing by now
@@ -406,6 +408,7 @@ public class ShelfViewTest {
         check("and the undo is used up", !tidy2.canUndo());
 
         // while a search hides rows, none of it applies (three items are missing: file2, file10, new)
+        check("all three are known to be gone", waitFor(() -> tidy2.missingCount() == 3, 10000));
         tidy2.setQuery("a.txt");
         check("sorting is off while searching", !tidy2.sortByName() && !tidy2.sortFoldersFirst());
         equal("so is removing missing items", 0, tidy2.removeMissing());
@@ -1259,6 +1262,59 @@ public class ShelfViewTest {
         check("and so is the row number", numberDrawn);
         render(wide, 500, 100);
         equal("it follows the shelf when that is made wider", 500, wide.keyTarget().getWidth());
+
+        // ---- the status line under the title ----
+        Path stDir = Files.createDirectories(dir.resolve("status"));
+        File st1 = Files.createFile(stDir.resolve("status-one.txt")).toFile();
+        File st2 = Files.createFile(stDir.resolve("status-two.txt")).toFile();
+        File st3 = Files.createFile(stDir.resolve("other.txt")).toFile();
+        ShelfView sv2 = new ShelfView(dir.resolve("status-store").resolve("shelf.txt"));
+        int[] changes = {0};
+        sv2.setOnChanged(() -> changes[0]++);
+        equal("an empty shelf invites files", "Drag files or folders here", sv2.statusText());
+        sv2.addFiles(List.of(st1));
+        equal("one item is singular", "1 item", sv2.statusText());
+        check("adding announced a change", changes[0] > 0);
+        sv2.addFiles(Arrays.asList(st2, st3));
+        equal("three items", "3 items", sv2.statusText());
+        int beforeSearch = changes[0];
+        sv2.setQuery("status-");
+        equal("a search says how many match", "2 of 3 items", sv2.statusText());
+        check("searching announced a change", changes[0] > beforeSearch);
+        sv2.setQuery("no-such-thing");
+        equal("none matching", "0 of 3 items", sv2.statusText());
+        sv2.setQuery("");
+        int beforeRemove = changes[0];
+        sv2.removeAt(2);
+        equal("removing updates it", "2 items", sv2.statusText());
+        check("and announces", changes[0] > beforeRemove);
+        Files.delete(st1.toPath());
+        check("a file that vanishes is counted once noticed", waitFor(() -> sv2.statusText().equals("2 items, 1 not found"), 10000));
+        check("by an announcement, not only when asked", changes[0] > 0);
+        sv2.setQuery("status-two");
+        equal("a search counts only the rows it shows", "1 of 2 items", sv2.statusText());
+        sv2.setQuery("status-one");
+        equal("including the missing one when it is shown", "1 of 2 items, 1 not found", sv2.statusText());
+        sv2.setQuery("");
+
+        // opening the menu must not touch the disk for every item
+        ShelfView lazy = new ShelfView(dir.resolve("lazy-store").resolve("shelf.txt"));
+        java.util.concurrent.CountDownLatch lazyGate = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger lazyAsked = new java.util.concurrent.atomic.AtomicInteger();
+        lazy.setLookups(new AsyncCache<>(path -> {
+            lazyAsked.incrementAndGet();
+            lazyGate.await(); // a drive that never answers
+            return !Files.exists(path);
+        }, Boolean.FALSE, System::currentTimeMillis, 3000, () -> { }),
+                new AsyncCache<>(path -> null, new javax.swing.ImageIcon(), System::currentTimeMillis, 0, () -> { }));
+        lazy.addFiles(List.of(st2, st3));
+        long menuStart = System.nanoTime();
+        List<String> lazyMenu = menuLabels(lazy.buildTidyMenu());
+        long menuMillis = (System.nanoTime() - menuStart) / 1_000_000;
+        check("the menu is built without waiting for the drive (" + menuMillis + " ms)", menuMillis < 3000);
+        check("and says nothing is missing yet", lazyMenu.contains("No missing items (off)"));
+        equal("the status line does not wait either", "2 items", lazy.statusText());
+        lazyGate.countDown();
 
         // ---- Add files or folders... ----
         Path addDir = Files.createDirectories(dir.resolve("add"));
